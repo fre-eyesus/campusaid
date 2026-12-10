@@ -1,0 +1,378 @@
+# CampusAid — Architecture Plan
+
+Status: **Design (pre-implementation)** · Source of truth: PRD v1.0
+
+This document defines how CampusAid is structured before any application code is written. Implementation order and progress tracking live in [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md).
+
+---
+
+## 1. Architectural Style
+
+**Modular monolith.** There is one FastAPI backend and one Next.js frontend, backed by one PostgreSQL database with pgvector. The backend is split into domain modules. Each module has its own models, schemas, services, and routes. Modules talk to each other only through service functions, never through another module's routes or ORM internals.
+
+Microservices are out of scope (PRD §7.7). The only process outside the request path is a **background worker** for document ingestion (PRD §10.1). It runs the same codebase with a different entrypoint.
+
+```mermaid
+flowchart TB
+    subgraph Client
+        B[Browser]
+    end
+    subgraph Frontend["Next.js (TypeScript)"]
+        UI[App Router pages + shadcn/ui]
+        RW["/api/v1/* rewrite proxy"]
+    end
+    subgraph Backend["FastAPI modular monolith"]
+        API[API routers /api/v1]
+        SEC[Auth · RBAC · CSRF · Rate limit]
+        subgraph Services
+            AUTH[auth]
+            USERS[users / departments]
+            RAG[rag]
+            DOCS[documents]
+            INQ[inquiries]
+            TR[transcripts]
+            NOTIF[notifications]
+            AUDIT[audit]
+        end
+        WORKER[Ingestion worker]
+    end
+    subgraph Data
+        PG[(PostgreSQL + pgvector)]
+        FS[(File storage: local / S3)]
+    end
+    subgraph External
+        EMB[Embedding API]
+        LLM[LLM API]
+    end
+
+    B --> UI --> RW --> API --> SEC --> Services
+    Services --> PG
+    DOCS --> FS
+    DOCS -- enqueue job --> PG
+    WORKER -- poll jobs --> PG
+    WORKER --> FS
+    WORKER --> EMB
+    RAG --> EMB
+    RAG --> LLM
+```
+
+### Key decisions
+
+| # | Decision | Rationale |
+|---|---|---|
+| D1 | Next.js proxies `/api/v1/*` to FastAPI through `rewrites` | Auth cookies stay first-party and same-origin, so no cross-site cookie issues and CORS stays simple. |
+| D2 | Auth uses short-lived JWT access cookie (15 min) and a rotating refresh cookie (7 d). Both are `HttpOnly`, `Secure` in prod, `SameSite=Lax` | Tokens are not readable from JS, which protects them from XSS. Refresh rotation plus a server-side refresh-token table allows revocation and logout. |
+| D3 | CSRF uses the double-submit pattern: a readable `csrf_token` cookie must be echoed in an `X-CSRF-Token` header on unsafe methods | Required because auth is cookie-based (PRD §10.2). |
+| D4 | Passwords are hashed with Argon2id (`argon2-cffi`) | PRD §10.2. |
+| D5 | Sync SQLAlchemy 2.0 with psycopg 3, migrations in Alembic | Simpler than async. FastAPI runs sync endpoints in a threadpool, which is enough for capstone load. |
+| D6 | Ingestion runs as a DB-backed job queue (`ingestion_jobs` table, `SELECT … FOR UPDATE SKIP LOCKED`) with a separate worker container | Asynchronous processing without adding Redis or Celery infrastructure. |
+| D7 | AI providers sit behind `EmbeddingProvider` / `LLMProvider` interfaces (OpenAI-compatible by default, plus a deterministic **fake** provider for tests) | Configurable through env (PRD §5.3, §5.6). Tests and evaluation runs work offline. |
+| D8 | Citations are built by the backend from retrieved chunk IDs. The LLM may only reference chunks as `[S1]…[Sn]` | Fabricated citations are impossible by construction (PRD §5.7). |
+| D9 | File storage uses a `StorageBackend` interface with `LocalStorage` (dev) and `S3Storage` (prod) | PRD §7.5. |
+| D10 | Rate limiting uses an in-process token bucket keyed by IP and user (auth and AI endpoints) | No extra infrastructure. Documented as single-instance only. |
+
+---
+
+## 2. Repository Layout
+
+```
+campusaid/
+├── backend/
+│   ├── pyproject.toml            # uv-managed, Python 3.12
+│   ├── alembic.ini
+│   ├── alembic/versions/
+│   ├── app/
+│   │   ├── main.py               # app factory, middleware, routers
+│   │   ├── worker.py             # ingestion worker entrypoint
+│   │   ├── core/                 # config, security, csrf, rate_limit, errors, logging
+│   │   ├── db/                   # engine, session, base model, mixins
+│   │   ├── api/
+│   │   │   ├── deps.py           # current_user, require_role, require_permission, db
+│   │   │   └── v1/               # one router per module
+│   │   ├── modules/
+│   │   │   ├── auth/             # register, login, refresh, logout, password reset
+│   │   │   ├── users/            # profile, admin user mgmt, departments
+│   │   │   ├── documents/        # upload, validation, versioning, admin
+│   │   │   ├── ingestion/        # extract → clean → chunk → embed → store
+│   │   │   ├── rag/              # retrieval, evidence check, prompt, citations
+│   │   │   ├── conversations/    # conversations + messages
+│   │   │   ├── requests/         # shared status machine, responses, history
+│   │   │   │   ├── inquiries/
+│   │   │   │   └── transcripts/
+│   │   │   ├── notifications/
+│   │   │   ├── audit/
+│   │   │   └── dashboard/
+│   │   ├── providers/            # embedding/llm interfaces, openai + fake impls
+│   │   └── storage/              # local + s3 backends
+│   ├── seed/                     # seed script + SAMPLE (fictional) documents
+│   ├── eval/                     # evaluation dataset + runner + reports
+│   └── tests/                    # unit/ integration/ security/
+├── frontend/
+│   ├── src/app/
+│   │   ├── (public)/             # landing, login, register, forgot/reset password
+│   │   ├── (student)/            # dashboard, assistant, inquiries, transcripts, ...
+│   │   ├── (staff)/staff/...
+│   │   └── (admin)/admin/...
+│   ├── src/components/           # ui/ (shadcn), layout/, chat/, requests/, docs/
+│   ├── src/lib/                  # api client, auth, query keys, zod schemas
+│   ├── src/middleware.ts         # route guard (UX only; backend enforces)
+│   └── e2e/                      # Playwright journeys
+├── docs/
+│   ├── ARCHITECTURE.md           # this file
+│   ├── EVALUATION_REPORT.md      # Phase 8
+│   └── SECURITY_REPORT.md        # Phase 8
+├── docker-compose.yml            # db, backend, worker, frontend
+├── .env.example
+├── IMPLEMENTATION_PLAN.md
+└── README.md
+```
+
+Each backend module follows the same internal shape: `models.py`, `schemas.py`, `service.py`, `router.py`, and optionally `policies.py` for authorization rules. Business logic lives in `service.py`. Routers only parse, authorize, and delegate.
+
+---
+
+## 3. Data Model
+
+All primary keys are UUIDv4 and all timestamps are `timestamptz` in UTC. Foreign keys are enforced. The tables follow PRD §8, plus a few supporting tables marked ★.
+
+```mermaid
+erDiagram
+    departments ||--o{ users : has
+    users ||--o{ conversations : owns
+    conversations ||--o{ messages : contains
+    messages ||--o{ message_citations : cites
+    documents ||--o{ document_chunks : split_into
+    document_chunks ||--o{ message_citations : referenced_by
+    documents ||--o{ documents : supersedes
+    users ||--o{ documents : uploads
+    users ||--o{ course_inquiries : submits
+    users ||--o{ transcript_requests : submits
+    users ||--o{ request_responses : writes
+    users ||--o{ request_status_history : changes
+    users ||--o{ notifications : receives
+    users ||--o{ audit_logs : acts
+    users ||--o{ refresh_tokens : holds
+    users ||--o{ password_reset_tokens : requests
+    documents ||--o{ ingestion_jobs : queued_as
+    transcript_request_types ||--o{ transcript_requests : typed_as
+```
+
+| Table | Notes beyond PRD §8 |
+|---|---|
+| `users` | `role` enum(`student`,`staff`,`admin`). Adds `can_manage_documents bool` (staff document permission, PRD §3.2) and `last_login_at`. Unique `email` (citext) and partial unique index on `student_id`. |
+| `departments` | As PRD. |
+| `conversations`, `messages` | `messages.role` enum(`user`,`assistant`). Adds `is_refusal bool` and `retrieval_meta jsonb` (scores and chunk IDs, exposed only to admins). |
+| `message_citations` | Adds `label` (`S1`…) and `section_title`. FK to `document_chunks` uses `ON DELETE SET NULL`, and the excerpt is copied, so history survives reprocessing. |
+| `documents` | Adds `content_sha256` (duplicate detection), `mime_type`, `size_bytes`, `page_count`, `academic_period`, `supersedes_id` (self-FK), `is_current_version`, `processing_error`. `approval_status` enum(`pending`,`approved`,`rejected`). `processing_status` enum(`uploaded`,`queued`,`processing`,`processed`,`failed`). |
+| `document_chunks` | `embedding vector(1536)` with HNSW index (`vector_cosine_ops`). `token_count`. Unique (`document_id`,`chunk_index`). |
+| `course_inquiries` | Adds `attachment_storage_key` (optional) and `idempotency_key` (prevents duplicate submits). |
+| `transcript_requests` | Adds a snapshot of `full_name`, `department`, `program`, `year_of_study`, `student_number`, and `request_type_id` → ★`transcript_request_types` (admin-configurable, PRD §4.5). |
+| `request_responses` | `request_type` enum(`inquiry`,`transcript`). `is_internal` notes are never serialized to students. |
+| `request_status_history` | Written in the same transaction as every status change. |
+| `notifications` | Indexed on (`user_id`,`is_read`,`created_at`). |
+| `audit_logs` | Append-only. The app DB role has no UPDATE or DELETE on this table. |
+| ★`refresh_tokens` | Stores a hashed token with `family_id` for rotation and reuse detection, plus `revoked_at`. |
+| ★`password_reset_tokens` | Hashed token, 30-minute expiry, single use. |
+| ★`ingestion_jobs` | `status`, `attempts`, `last_error`, `locked_at`. |
+
+**Retrieval eligibility** is one SQL predicate used everywhere:
+`approval_status = 'approved' AND processing_status = 'processed' AND is_active AND is_current_version`.
+
+---
+
+## 4. Security and Access Control (Domain 3)
+
+### 4.1 Request pipeline
+
+```
+Request → Security headers → CORS (allow-list) → Rate limiter → CSRF check (unsafe methods)
+        → Auth (decode access cookie) → Route dependency: require_role / require_permission
+        → Pydantic validation → Service (ownership/assignment policy) → Response (no internals)
+```
+
+### 4.2 Authorization model
+
+- **Role gates** run at the router: `require_role("admin")`, `require_role("staff","admin")`.
+- **Permission flags** cover cases like staff document management: `require_permission("documents:manage")` passes for admins, or for staff with `can_manage_documents`.
+- **Object policies** run in the service and enforce ownership and assignment:
+  - Student → only rows where `student_id == current_user.id`.
+  - Staff → only rows where `assigned_staff_id == current_user.id` **or** rows in the staff member's department that are unassigned. This is the meaning of "authorized" in the PRD, and the rule is documented.
+  - Admin → all rows.
+- An object the caller may not see returns **404, not 403**, so request IDs can't be probed (IDOR protection, PRD §10.2).
+- Students can't set `role`, `student_id`, `is_active`, or `can_manage_documents`. Pydantic input schemas simply don't include those fields (no mass assignment).
+
+### 4.3 Other controls
+
+| Threat | Control |
+|---|---|
+| SQL injection | ORM or bound parameters only. No string-built SQL, including vector queries. |
+| XSS | React escaping. Assistant markdown is rendered with a sanitizing renderer, no raw HTML. CSP header. |
+| CSRF | Double-submit token (D3) plus `SameSite=Lax`. |
+| Brute force | Rate limits: login 5/min/IP+email, register 3/min/IP, AI messages 20/min/user. Responses use a generic "invalid credentials" message. |
+| Malicious uploads | Extension allow-list, magic-byte sniff (`%PDF-`, UTF-8 text check), size cap (20 MB), page cap, pypdf parse in the worker under a timeout, random storage keys, files never served inline from a user path. |
+| Secrets | Env-only via `pydantic-settings`. Nothing secret goes in `NEXT_PUBLIC_*`. `.env` is git-ignored. |
+| Sensitive logging | Structured logs redact `password`, `token`, request bodies, and prompt contents. |
+| Privacy in prompts | Only the question, prior turns, and document chunks go to the LLM. No name, email, or student ID. |
+
+---
+
+## 5. RAG Design (Domain 1)
+
+### 5.1 Ingestion pipeline (worker)
+
+```mermaid
+flowchart LR
+    U[Upload API] --> V[Validate: ext, magic bytes, size, sha256 dup]
+    V --> S[Store original file]
+    S --> J[(ingestion_jobs)]
+    J --> W[Worker]
+    W --> X[Extract text per page<br/>pypdf / utf-8]
+    X --> C[Clean: dehyphenate, normalize whitespace,<br/>strip headers/footers]
+    C --> H[Detect section headings]
+    H --> K[Chunk: ~800 tok, 150 overlap,<br/>paragraph/section aware]
+    K --> E[Embed in batches]
+    E --> P[(document_chunks + vector)]
+    P --> D[status = processed]
+    W -- error --> F[status = failed + admin notification]
+```
+
+- The **token counter** is `tiktoken` (`cl100k_base`). `CHUNK_SIZE_TOKENS`, `CHUNK_OVERLAP_TOKENS`, and `EMBEDDING_DIM` come from env.
+- The **chunker** packs paragraphs up to the size limit. A paragraph longer than the limit is split on sentences. It never crosses a detected section boundary unless the section is tiny. Each chunk keeps its `page_number` (first page) and `section_title`.
+- **Reprocessing** deletes and re-inserts chunks in a single transaction, so retrieval never sees a half-indexed document.
+- **Versioning:** uploading with `supersedes_id` creates version n+1. When it is approved and processed, the old version's `is_current_version` is flipped to false in the same transaction.
+
+### 5.2 Question-answering pipeline
+
+```mermaid
+flowchart LR
+    Q[Question] --> N[Validate + normalize<br/>len ≤ 1000]
+    N --> R[Condense follow-up into<br/>standalone query using last turns]
+    R --> EQ[Embed query]
+    EQ --> VS[pgvector cosine top-k<br/>eligibility filter]
+    VS --> T{max score ≥ threshold?}
+    T -- no --> REF[Refusal]
+    T -- yes --> CTX[Build context: chunks wrapped as<br/>&lt;source id=S1&gt; untrusted data]
+    CTX --> LLM[LLM: JSON answer<br/>{answerable, answer, used_sources}]
+    LLM --> CV{Citation validation}
+    CV -- answerable=false / no valid sources --> REF
+    CV -- ok --> OUT[Answer + backend-built citations]
+```
+
+- **Follow-ups (FR-012):** a cheap LLM call rewrites the latest question into a standalone query using the last 4 turns. Only retrieval uses the rewritten query. The answer still has to come from retrieved evidence.
+- **Evidence sufficiency (PRD §5.8)** has two gates:
+  1. a retrieval gate: `top_score ≥ SIMILARITY_THRESHOLD`, with at least `MIN_SUPPORTING_CHUNKS` above `threshold − margin`;
+  2. a generation gate: the model must return `answerable: true` **and** cite at least one valid `S#` that was actually supplied.
+
+  Either gate failing produces the standard refusal text with a next-step suggestion.
+- **Prompt-injection resistance:** the system prompt sits in the system role. Chunks go in the user turn inside delimited `<source>` blocks, with an explicit instruction that source text is data. Any delimiter look-alikes inside chunk text are escaped. The output is a strict JSON schema, so an injected "ignore previous instructions" can't change what the response contains.
+- **Citations (D8):** `used_sources` is intersected with the supplied set. Unknown labels are dropped and logged as a citation-validation failure. Each citation is built from the DB row: title, page, section, excerpt.
+- **Conflicts (PRD §5.9):** the prompt requires an explicit `conflict` flag when sources disagree. Retrieval prefers `is_current_version`. If the flag is set, the UI shows both sources plus a "confirm with department" notice.
+- **Failures (PRD §5.10):** provider calls have timeouts (embed 10 s, LLM 30 s) and 2 retries with backoff. If they fail, the API returns `503 AI_UNAVAILABLE` with a friendly message, never a fabricated answer. The user message is still saved.
+- **Response shape:** `{ message_id, answer, is_refusal, conflict, citations[], created_at, retrieval_meta? }`. `retrieval_meta` is included only for admins.
+
+### 5.3 Configuration
+
+| Env var | Default |
+|---|---|
+| `LLM_PROVIDER` | `openai` (`fake` for tests) |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` |
+| `LLM_MODEL` | configurable |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` |
+| `EMBEDDING_DIM` | `1536` |
+| `RAG_TOP_K` | `5` |
+| `RAG_SIMILARITY_THRESHOLD` | tuned in Phase 8; start `0.35` |
+| `CHUNK_SIZE_TOKENS` / `CHUNK_OVERLAP_TOKENS` | `800` / `150` |
+
+A reranker can later be added as an optional `Reranker` step between VS and T. It is not built in v1.
+
+---
+
+## 6. AI Evaluation (Domain 2)
+
+Lives in `backend/eval/`, runnable as `uv run python -m eval.run --suite all`.
+
+- **Dataset:** `eval/dataset.jsonl`, hand-verified against the **sample** documents. Each case has `id`, `category` (answerable / multi-section / unanswerable / ambiguous / conflicting / follow-up), `question` (or `turns[]`), `should_answer`, `expected_doc`, `expected_pages`, `expected_evidence`, and `answer_requirements[]`. Target is 60 or more cases, at least 15 of them unanswerable.
+- **Retrieval metrics:** Precision@5, Recall@5, Hit Rate@5, and MRR, computed against expected chunks or pages.
+- **Answer metrics:** correctness and groundedness are scored by a human rubric (0–2). An optional LLM-judge pre-score is clearly labelled as secondary.
+- **Citation accuracy:** automatic checks (citation exists, was retrieved, page matches) plus human support review.
+- **Refusal metrics:** correct-refusal rate on unanswerable cases and false-refusal rate on answerable ones.
+- **Parameter sweep:** chunk size {500, 800, 1000} × top-k {3, 5, 8} × threshold. Results go to `eval/reports/*.json` and get summarized in `docs/EVALUATION_REPORT.md`.
+
+Targets (PRD §11): Recall@5 ≥ 0.85, P@5 ≥ 0.70, Hit@5 ≥ 0.85, MRR ≥ 0.75, citation accuracy ≥ 95%, correct refusal ≥ 95%.
+
+---
+
+## 7. Service Requests
+
+Inquiries and transcript requests share a single **status machine** module. Transitions are explicit and validated server-side:
+
+```
+Inquiry:    submitted → under_review → {waiting_for_student ⇄ under_review} → resolved | rejected
+Transcript: submitted → under_review → {waiting_for_student ⇄ under_review}
+            → approved → ready_for_collection → completed
+            under_review → rejected
+```
+
+Every transition runs one transaction that does three things:
+
+1. updates the request row, guarded by `WHERE status = :expected` (optimistic check);
+2. inserts `request_status_history`;
+3. inserts notifications and the audit log entry.
+
+A student replying while the request is `waiting_for_student` automatically moves it to `under_review` and notifies the assigned staff member. Admins assign requests to staff. Unassigned requests are visible to staff in the matching department.
+
+---
+
+## 8. Frontend Architecture
+
+- **Stack:** Next.js App Router with TypeScript, Tailwind, shadcn/ui, TanStack Query (server state), React Hook Form with Zod (forms, with schemas that mirror the backend).
+- **API client:** `lib/api.ts` is a typed `fetch` wrapper (`credentials: 'include'`). It adds `X-CSRF-Token`, handles 401 with a single refresh attempt and retry, and normalizes the error envelope.
+- **Route guards:** `middleware.ts` redirects by role for UX only. The backend is authoritative.
+- **Layout:** route groups per role, each with its own shell (sidebar on desktop, sheet drawer on mobile).
+- **Chat UI:** conversation sidebar, message list, assistant bubble with inline `[S1]` chips, a citation panel (sheet) showing title, page, section, and excerpt, a distinct refusal style, a conflict banner, and loading, empty, and error states.
+- **Design tokens:** one academic palette (deep navy primary, neutral greys, semantic status colours). Status badges always carry text and an icon, never colour alone. The design follows the PRD's no-clutter guidance.
+
+---
+
+## 9. API Conventions
+
+- Prefix `/api/v1`. OpenAPI is served at `/api/docs` (disabled in prod unless `EXPOSE_DOCS=true`).
+- Lists use `?page=&page_size=` (max 100) and return `{ items, page, page_size, total }`.
+- Errors always use `{ "error": { "code": "STRING_CODE", "message": "human text", "details": {...}? } }`.
+- Write endpoints for requests accept an `Idempotency-Key` header.
+- The endpoint list follows PRD §9 exactly. Additions are `/admin/departments`, `/admin/transcript-request-types`, `/admin/audit-logs`, `/admin/inquiries/{id}/assign`, `/admin/transcript-requests/{id}/assign`, and `/documents/{id}/chunks/{chunk_id}` (citation excerpt, any authenticated user, eligible documents only).
+
+---
+
+## 10. Testing Strategy
+
+| Layer | Tooling | Notes |
+|---|---|---|
+| Backend unit | pytest | Chunker, validators, status machine, policies, citation mapper, refusal gates, with fake providers |
+| Backend integration | pytest + real Postgres/pgvector (compose `db-test`) | Transaction-per-test rollback. Ingestion → retrieval round-trip with fake deterministic embeddings |
+| Security | pytest suite `tests/security/` | IDOR matrix (every role × every endpoint), role escalation, CSRF, rate limit, upload fuzzing, injection strings, prompt-injection docs |
+| Frontend unit | Vitest + Testing Library | Forms, citation rendering, guards |
+| E2E | Playwright | The three PRD §11.7 journeys against the docker-compose stack with `LLM_PROVIDER=fake` |
+| AI eval | `eval/` runner | Real provider. Results committed as reports |
+
+---
+
+## 11. Deployment
+
+`docker-compose.yml` services:
+
+- `db`: `pgvector/pgvector:pg16`
+- `backend`: uvicorn, runs `alembic upgrade head` on start
+- `worker`
+- `frontend`: Next standalone build
+
+There is one named volume for Postgres and one for local file storage. Production can use the same images with `STORAGE_PROVIDER=s3`, a managed Postgres that has pgvector, and TLS terminated at a reverse proxy.
+
+---
+
+## 12. Known Constraints and Assumptions
+
+- The rate limiter and job queue are single-node designs. Horizontal scaling would need Redis. That's documented, not built.
+- Password-reset email uses a console/SMTP `EmailSender`. In dev, reset links are written to the backend log.
+- Scanned (image-only) PDFs are rejected as "no extractable text". OCR is out of scope.
+- All seed documents are **fictional sample regulations**, clearly labelled. No real ASTU policy is reproduced or implied.
