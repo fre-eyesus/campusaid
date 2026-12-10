@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Architecture designed. No application code yet.
+**Current status:** Phase 1 complete. Phase 2 (authentication and authorization) is next.
 
 ---
 
@@ -18,24 +18,26 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 ---
 
-## Phase 1 — Project Foundation
+## Phase 1 — Project Foundation ✅
 
-**Deliverable:** `docker compose up` runs db, backend, and frontend. The frontend calls `/api/v1/health`, which reports DB and pgvector status.
+**Deliverable:** `docker compose up` runs db, backend, and frontend. The frontend calls `/api/v1/health`, which reports DB and pgvector status. **Verified 2026-12-10.**
 
-- [ ] Repo skeleton (`backend/`, `frontend/`, `docs/`), `.gitignore`, `.editorconfig`
-- [ ] Backend: uv project (Python 3.12), FastAPI app factory, `pydantic-settings` config
-- [ ] Backend: SQLAlchemy engine/session, base model (UUID PK, UTC timestamps mixin)
-- [ ] Alembic setup and initial migration that enables the `vector` and `citext` extensions
-- [ ] Common error envelope, exception handlers, request-ID middleware, structured logging with redaction
-- [ ] Security headers middleware, CORS allow-list
-- [ ] `GET /api/v1/health` (DB plus extension check)
-- [ ] Frontend: Next.js (App Router, TS, Tailwind, shadcn/ui), `/api/v1` rewrite proxy, typed API client
-- [ ] Frontend: design tokens, base layout, landing page shell
-- [ ] `docker-compose.yml` (db, db-test, backend, frontend) and `.env.example`
-- [ ] Tooling: ruff and mypy (backend), eslint and prettier (frontend), pytest and vitest wired up
-- [ ] README: prerequisites, setup, run
+- [x] Repo skeleton (`backend/`, `frontend/`, `docs/`), `.gitignore`, `.editorconfig`
+- [x] Backend: uv project (Python 3.12), FastAPI app factory, `pydantic-settings` config
+- [x] Backend: SQLAlchemy engine/session, base model (UUID PK, UTC timestamps mixin)
+- [x] Alembic setup and initial migration that enables the `vector` and `citext` extensions
+- [x] Common error envelope, exception handlers, request-ID middleware, structured logging with redaction
+- [x] Security headers middleware, CORS allow-list
+- [x] `GET /api/v1/health` (DB plus extension check)
+- [x] Frontend: Next.js 16 (App Router, TS, Tailwind 4, shadcn/ui), `/api/v1` rewrite proxy, typed API client
+- [x] Frontend: design tokens (navy academic palette, Inter/Source Serif), base layout, landing page shell with live service status
+- [x] `docker-compose.yml` (db, db-test, backend, frontend) and `.env.example`
+- [x] Tooling: ruff and mypy (strict) for the backend, ESLint and Prettier for the frontend, pytest and Vitest wired up
+- [x] README: prerequisites, setup, run, migrations, testing
 
 **Exit tests:** health endpoint integration test, migration up/down test, frontend build passes.
+
+**Deferred on purpose:** the landing page has no Sign in / Register buttons yet. Those pages arrive in Phase 2, and the PRD forbids placeholder buttons.
 
 ## Phase 2 — Authentication and Authorization
 
@@ -171,6 +173,9 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-10 | Backend-built citations from `S#` labels and strict JSON LLM output | Makes fabricated citations impossible |
 | 2026-12-10 | Two-gate refusal (retrieval score plus model answerability with a valid citation) | PRD §5.8: similarity alone is not enough |
 | 2026-12-10 | Fake embedding and LLM providers for tests | Deterministic, offline CI |
+| 2026-12-10 | Next.js 16 with `output: "standalone"`; the backend address is baked into rewrites at build time (`BACKEND_URL` build arg) | Standalone keeps the image small; rewrites keep the API same-origin |
+| 2026-12-10 | `CORS_ORIGINS` accepts a comma-separated list or a JSON list (`NoDecode`) | The default pydantic-settings JSON parsing crashed on the plain comma-separated value |
+| 2026-12-10 | Separate `db-test` service (port 5433, tmpfs) for automated tests | Tests freely migrate up and down without touching dev data |
 | 2026-12-10 | Staff "authorized" scope = assigned to them, or unassigned in their department | Resolves PRD §3.2 ambiguity |
 
 ## Known Bugs
@@ -179,4 +184,15 @@ _None yet._
 
 ## Test Results
 
-_No tests run yet._
+### Phase 1 (2026-12-10)
+
+| Check | Result |
+|---|---|
+| Backend `pytest` (unit + integration on Postgres 16/pgvector) | 12 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app` | Clean |
+| Frontend `vitest` (API client) | 5 passed |
+| Frontend `eslint`, `tsc --noEmit`, `prettier --check` | Clean |
+| Frontend `next build` | Success |
+| `docker compose up --build` | db, backend, frontend all healthy; migration `0001` applied |
+| `GET /api/v1/health` through the frontend proxy | 200 with `vector` and `citext` both `true`; security headers and request ID present |
+| Landing page in browser | Renders with live status "All systems operational"; no horizontal overflow at 375 px |
