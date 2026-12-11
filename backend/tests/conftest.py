@@ -16,8 +16,9 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough-0123456
 os.environ["ENVIRONMENT"] = "test"
 os.environ["LLM_PROVIDER"] = "fake"
 
-from collections.abc import Iterator  # noqa: E402
+from collections.abc import Callable, Iterator  # noqa: E402
 from pathlib import Path  # noqa: E402
+from typing import Any  # noqa: E402
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -25,6 +26,7 @@ from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -62,3 +64,171 @@ def client() -> Iterator[TestClient]:
 
     with TestClient(create_app()) as test_client:
         yield test_client
+
+
+# ---- Database-backed fixtures (Phase 2+) ----
+
+PASSWORD = "Campus-Aid-2026!"
+
+
+@pytest.fixture
+def db(migrated_db: None) -> Iterator[Session]:
+    """A session on the migrated test database; every table is emptied afterwards."""
+    from app.db.models import Base
+    from app.db.session import get_sessionmaker
+
+    session = get_sessionmaker()()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+        session.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+        session.commit()
+        session.close()
+
+
+@pytest.fixture
+def app(db: Session) -> Any:
+    from app.main import create_app
+
+    return create_app()
+
+
+class Factory:
+    """Creates rows directly in the database for test setup."""
+
+    def __init__(self, db: Session) -> None:
+        self.db = db
+        self._n = 0
+
+    def _next(self) -> int:
+        self._n += 1
+        return self._n
+
+    def department(self, name: str | None = None) -> Any:
+        from app.modules.users.models import Department
+
+        dept = Department(name=name or f"Department {self._next()}")
+        self.db.add(dept)
+        self.db.commit()
+        return dept
+
+    def user(
+        self,
+        role: str = "student",
+        *,
+        email: str | None = None,
+        password: str = PASSWORD,
+        department: Any = None,
+        is_active: bool = True,
+        can_manage_documents: bool = False,
+        full_name: str | None = None,
+    ) -> Any:
+        from app.core.security import hash_password
+        from app.modules.users.models import User, UserRole
+
+        n = self._next()
+        user = User(
+            full_name=full_name or f"{role.title()} User {n}",
+            email=email or f"{role}{n}@example.edu",
+            student_id=f"UGR/{1000 + n}/26" if role == "student" else None,
+            password_hash=hash_password(password),
+            role=UserRole(role),
+            department_id=department.id if department is not None else None,
+            is_active=is_active,
+            can_manage_documents=can_manage_documents,
+        )
+        self.db.add(user)
+        self.db.commit()
+        return user
+
+    def request_type(self, name: str = "Official transcript") -> Any:
+        from app.modules.requests.models import TranscriptRequestType
+
+        item = TranscriptRequestType(name=name)
+        self.db.add(item)
+        self.db.commit()
+        return item
+
+    def inquiry(
+        self,
+        student: Any,
+        *,
+        department: Any = None,
+        assigned: Any = None,
+        status: str = "submitted",
+    ) -> Any:
+        from app.modules.requests.models import CourseInquiry, InquiryCategory, InquiryStatus
+
+        item = CourseInquiry(
+            student_id=student.id,
+            department_id=department.id if department is not None else student.department_id,
+            assigned_staff_id=assigned.id if assigned is not None else None,
+            title=f"Inquiry {self._next()}",
+            category=InquiryCategory.PREREQUISITE_REQUIREMENTS,
+            description="Can I take this course without the prerequisite?",
+            status=InquiryStatus(status),
+        )
+        self.db.add(item)
+        self.db.commit()
+        return item
+
+    def transcript(
+        self,
+        student: Any,
+        *,
+        request_type: Any,
+        department: Any = None,
+        assigned: Any = None,
+        status: str = "submitted",
+    ) -> Any:
+        from app.modules.requests.models import TranscriptRequest, TranscriptStatus
+
+        item = TranscriptRequest(
+            student_id=student.id,
+            department_id=department.id if department is not None else student.department_id,
+            assigned_staff_id=assigned.id if assigned is not None else None,
+            request_type_id=request_type.id,
+            full_name=student.full_name,
+            student_number=student.student_id,
+            department_name="Computer Science",
+            program="BSc Software Engineering",
+            year_of_study=3,
+            purpose="Scholarship application",
+            status=TranscriptStatus(status),
+        )
+        self.db.add(item)
+        self.db.commit()
+        return item
+
+
+@pytest.fixture
+def factory(db: Session) -> Factory:
+    return Factory(db)
+
+
+def sign_in(client: TestClient, email: str, password: str = PASSWORD) -> TestClient:
+    """Log in and configure the client to send the CSRF header like the frontend does."""
+    response = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200, response.text
+    client.headers["X-CSRF-Token"] = client.cookies["ca_csrf"]
+    return client
+
+
+@pytest.fixture
+def make_client(app: Any) -> Iterator[Callable[..., TestClient]]:
+    """Build independent clients (separate cookie jars) against one app instance."""
+    clients: list[TestClient] = []
+
+    def _make(user: Any = None, password: str = PASSWORD) -> TestClient:
+        c = TestClient(app)
+        c.__enter__()
+        clients.append(c)
+        if user is not None:
+            sign_in(c, user.email, password)
+        return c
+
+    yield _make
+    for c in clients:
+        c.__exit__(None, None, None)

@@ -39,14 +39,51 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
   );
 }
 
-export type RequestOptions = Omit<RequestInit, "body"> & { body?: unknown };
+export type RequestOptions = Omit<RequestInit, "body"> & {
+  body?: unknown;
+  /** Internal: set on the retry after a session refresh so it happens only once. */
+  _retried?: boolean;
+};
+
+const CSRF_COOKIE = "ca_csrf";
+const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+// These endpoints manage the session themselves, so a 401 from them is final.
+const NO_REFRESH_PATHS = ["/auth/login", "/auth/register", "/auth/refresh", "/auth/logout"];
+
+export function readCookie(name: string): string | undefined {
+  if (typeof document === "undefined") return undefined;
+  const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : undefined;
+}
+
+let refreshInFlight: Promise<boolean> | null = null;
+
+/** Rotate the session once, sharing one request between concurrent callers. */
+function refreshSession(): Promise<boolean> {
+  refreshInFlight ??= fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    credentials: "include",
+    headers: { Accept: "application/json", "X-CSRF-Token": readCookie(CSRF_COOKIE) ?? "" },
+  })
+    .then((response) => response.ok)
+    .catch(() => false)
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  return refreshInFlight;
+}
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { body, headers, ...init } = options;
+  const { body, headers, _retried, ...init } = options;
+  const method = (init.method ?? "GET").toUpperCase();
   const finalHeaders = new Headers(headers);
   finalHeaders.set("Accept", "application/json");
   if (body !== undefined && !(body instanceof FormData)) {
     finalHeaders.set("Content-Type", "application/json");
+  }
+  if (UNSAFE_METHODS.has(method)) {
+    const csrf = readCookie(CSRF_COOKIE);
+    if (csrf) finalHeaders.set("X-CSRF-Token", csrf);
   }
 
   let response: Response;
@@ -54,11 +91,21 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     response = await fetch(`${API_BASE_URL}${path}`, {
       credentials: "include",
       ...init,
+      method,
       headers: finalHeaders,
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", NETWORK_ERROR_MESSAGE);
+  }
+
+  if (
+    response.status === 401 &&
+    !_retried &&
+    !NO_REFRESH_PATHS.some((p) => path.startsWith(p)) &&
+    (await refreshSession())
+  ) {
+    return apiRequest<T>(path, { ...options, _retried: true });
   }
 
   const payload: unknown =
@@ -72,6 +119,32 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new ApiError(response.status, code, message, details);
   }
   return payload as T;
+}
+
+/** Field-level messages from a backend validation (422) or conflict (409) error. */
+export function fieldErrors(error: unknown): Record<string, string> {
+  if (!(error instanceof ApiError) || typeof error.details !== "object" || error.details === null) {
+    return {};
+  }
+  const fields = (error.details as { fields?: unknown }).fields;
+  if (Array.isArray(fields)) {
+    return Object.fromEntries(
+      fields
+        .filter(
+          (f): f is { field: string; message: string } =>
+            typeof f?.field === "string" && typeof f?.message === "string",
+        )
+        .map((f) => [f.field, f.message.replace(/^Value error, /, "")]),
+    );
+  }
+  if (fields && typeof fields === "object") {
+    return Object.fromEntries(
+      Object.entries(fields).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  }
+  return {};
 }
 
 export const api = {
