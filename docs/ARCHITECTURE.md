@@ -60,7 +60,7 @@ flowchart TB
 
 | # | Decision | Rationale |
 |---|---|---|
-| D1 | Next.js proxies `/api/v1/*` to FastAPI through `rewrites` | Auth cookies stay first-party and same-origin, so no cross-site cookie issues and CORS stays simple. |
+| D1 | One origin for the browser: in Docker an nginx gateway routes `/api/` to FastAPI and everything else to Next.js; in `pnpm dev`, Next.js `rewrites` do the same | Auth cookies stay first-party and same-origin, so no cross-site cookie issues and CORS stays simple. The gateway also passes the real client IP, which the Next.js rewrite proxy drops. |
 | D2 | Auth uses short-lived JWT access cookie (15 min) and a rotating refresh cookie (7 d). Both are `HttpOnly`, `Secure` in prod, `SameSite=Lax` | Tokens are not readable from JS, which protects them from XSS. Refresh rotation plus a server-side refresh-token table allows revocation and logout. |
 | D3 | CSRF uses the double-submit pattern: a readable `csrf_token` cookie must be echoed in an `X-CSRF-Token` header on unsafe methods | Required because auth is cookie-based (PRD §10.2). |
 | D4 | Passwords are hashed with Argon2id (`argon2-cffi`) | PRD §10.2. |
@@ -170,8 +170,8 @@ erDiagram
 | `request_responses` | `request_type` enum(`inquiry`,`transcript`). `is_internal` notes are never serialized to students. |
 | `request_status_history` | Written in the same transaction as every status change. |
 | `notifications` | Indexed on (`user_id`,`is_read`,`created_at`). |
-| `audit_logs` | Append-only. The app DB role has no UPDATE or DELETE on this table. |
-| ★`refresh_tokens` | Stores a hashed token with `family_id` for rotation and reuse detection, plus `revoked_at`. |
+| `audit_logs` | Append-only. A trigger rejects UPDATE and DELETE on this table. |
+| ★`refresh_tokens` | Stores a hashed token with `family_id` for rotation and reuse detection, plus `revoked_at` and `rotated_at` (only replaying a rotated token counts as theft). |
 | ★`password_reset_tokens` | Hashed token, 30-minute expiry, single use. |
 | ★`ingestion_jobs` | `status`, `attempts`, `last_error`, `locked_at`. |
 
@@ -364,7 +364,8 @@ A student replying while the request is `waiting_for_student` automatically move
 - `db`: `pgvector/pgvector:pg16`
 - `backend`: uvicorn, runs `alembic upgrade head` on start
 - `worker`
-- `frontend`: Next standalone build
+- `frontend`: Next standalone build (not published directly)
+- `gateway`: nginx on `localhost:3000`, routing `/api/` to `backend` and everything else to `frontend`, and setting `X-Forwarded-For` to the real client address
 
 There is one named volume for Postgres and one for local file storage. Production can use the same images with `STORAGE_PROVIDER=s3`, a managed Postgres that has pgvector, and TLS terminated at a reverse proxy.
 

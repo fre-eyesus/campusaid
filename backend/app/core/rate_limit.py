@@ -1,0 +1,51 @@
+"""In-process sliding-window rate limiter (ARCHITECTURE.md D10).
+
+Single-instance only; a multi-instance deployment would need a shared store (e.g. Redis).
+"""
+
+import math
+import threading
+import time
+from collections import defaultdict, deque
+
+from fastapi import Request, status
+
+from app.core.errors import AppError
+
+
+class RateLimitedError(AppError):
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+    code = "RATE_LIMITED"
+
+
+class RateLimiter:
+    def __init__(self, *, enabled: bool = True) -> None:
+        self.enabled = enabled
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def hit(self, key: str, *, limit: int, window_seconds: float = 60.0) -> None:
+        """Record one attempt for `key`; raise RateLimitedError when over `limit`."""
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits[key]
+            while hits and hits[0] <= now - window_seconds:
+                hits.popleft()
+            if len(hits) >= limit:
+                retry_after = max(1, math.ceil(hits[0] + window_seconds - now))
+                raise RateLimitedError(
+                    "Too many attempts. Please wait a moment and try again.",
+                    details={"retry_after_seconds": retry_after},
+                )
+            hits.append(now)
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+def client_ip(request: Request) -> str:
+    # Uvicorn's --proxy-headers already resolves X-Forwarded-For from trusted proxies.
+    return request.client.host if request.client else "unknown"

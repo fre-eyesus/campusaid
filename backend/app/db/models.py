@@ -1,8 +1,29 @@
-"""Import every model module here so Alembic autogenerate sees the full metadata.
-
-Phase 1 defines no tables yet; domain modules register their models from Phase 2.
-"""
+"""Import every model module here so Alembic autogenerate sees the full metadata."""
 
 from app.db.base import Base
+from app.modules.audit.models import AuditLog
+from app.modules.auth.models import PasswordResetToken, RefreshToken
+from app.modules.notifications.models import Notification
+from app.modules.requests.models import (
+    CourseInquiry,
+    RequestResponse,
+    RequestStatusHistory,
+    TranscriptRequest,
+    TranscriptRequestType,
+)
+from app.modules.users.models import Department, User
 
-__all__ = ["Base"]
+__all__ = [
+    "AuditLog",
+    "Base",
+    "CourseInquiry",
+    "Department",
+    "Notification",
+    "PasswordResetToken",
+    "RefreshToken",
+    "RequestResponse",
+    "RequestStatusHistory",
+    "TranscriptRequest",
+    "TranscriptRequestType",
+    "User",
+]

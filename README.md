@@ -4,7 +4,7 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phase 1 (project foundation) complete. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-3 complete (foundation, authentication and roles, core data and services). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
@@ -24,7 +24,8 @@ CampusAid lets students ask questions about university regulations in natural la
 
 ```
 backend/    FastAPI app (app/), migrations (alembic/), tests (tests/)
-frontend/   Next.js app (src/), proxies /api/v1 to the backend
+frontend/   Next.js app (src/); in `pnpm dev` it proxies /api/v1 to the backend
+gateway/    nginx config: the single entry point in Docker
 docs/       Architecture and (later) evaluation and security reports
 ```
 
@@ -51,11 +52,29 @@ Build and start everything:
 docker compose up -d --build
 ```
 
-- Frontend: http://localhost:3000
-- API health: http://localhost:3000/api/v1/health (proxied) or http://localhost:8000/api/v1/health
+- App: http://localhost:3000 (an nginx gateway routes `/api/` to the backend and everything else to the frontend)
+- API health: http://localhost:3000/api/v1/health
 - API docs (OpenAPI): http://localhost:8000/api/docs
 
 The backend applies database migrations automatically on start.
+
+### Create the first administrator
+
+Students register themselves, but administrators can't. Create the first one from the CLI; it prompts for the password, so the password never lands in shell history:
+
+```bash
+docker compose exec backend python -m app.cli create-admin --email admin@example.edu --name "Ada Admin"
+```
+
+Further staff and administrator accounts are then created from the admin API (`POST /api/v1/admin/users`).
+
+### Password-reset emails in development
+
+With `EMAIL_BACKEND=console` (the default, and refused in production), reset emails are written to the backend log instead of being sent:
+
+```bash
+docker compose logs backend | grep -A8 "Email (console backend)"
+```
 
 ## Local Development (without Docker for the apps)
 
@@ -87,7 +106,12 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `DATABASE_URL` | SQLAlchemy URL for PostgreSQL (`postgresql+psycopg://…`) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
 | `EXPOSE_DOCS` | Serve OpenAPI docs at `/api/docs` |
-| `BACKEND_URL` | Backend address for the Next.js proxy (needed at build time) |
+| `FRONTEND_URL` | Public app URL, used in password-reset links |
+| `ACCESS_TOKEN_TTL_MINUTES`, `REFRESH_TOKEN_TTL_DAYS`, `PASSWORD_RESET_TTL_MINUTES` | Session and reset-link lifetimes |
+| `COOKIE_SECURE` | Secure cookies (HTTPS only); defaults to on in production |
+| `RATE_LIMIT_*` | Per-minute limits for login, registration, and password recovery |
+| `EMAIL_BACKEND`, `EMAIL_FROM`, `SMTP_*` | Outgoing email (`console` for development, `smtp` otherwise) |
+| `BACKEND_URL` | Backend address for the Next.js dev proxy (needed at build time) |
 | `NEXT_PUBLIC_API_URL` | API base path used by the browser (default `/api/v1`) |
 | `LLM_*`, `OPENAI_API_KEY`, `EMBEDDING_*` | AI provider settings (used from Phase 4) |
 | `STORAGE_PROVIDER`, `STORAGE_PATH` | Document storage (used from Phase 4) |

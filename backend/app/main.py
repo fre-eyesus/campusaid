@@ -6,9 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import __version__
 from app.api.v1.router import api_router
 from app.core.config import Settings, get_settings
+from app.core.csrf import CSRFMiddleware
+from app.core.email import build_email_sender
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
+from app.core.rate_limit import RateLimiter
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -24,6 +27,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/api/openapi.json" if docs_enabled else None,
     )
 
+    app.state.rate_limiter = RateLimiter(enabled=settings.rate_limit_enabled)
+    app.state.email_sender = build_email_sender(settings)
+
+    # Middleware added later wraps earlier ones: RequestContext → CORS → CSRF → routes.
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

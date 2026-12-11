@@ -1,12 +1,12 @@
 import { BookOpenCheck, FileText, MessageSquareText, ShieldCheck } from "lucide-react";
 
+import Link from "next/link";
+
 import { Logo } from "@/components/logo";
 import { SystemStatus } from "@/components/system-status";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-// Phase 1 landing shell. Sign-in and registration actions are added in Phase 2,
-// when those pages exist (no placeholder buttons — PRD §20.3).
 
 const features = [
   {
@@ -39,8 +39,16 @@ export default function LandingPage() {
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <header className="border-b bg-card">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center px-4 sm:px-6">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:px-6">
           <Logo />
+          <nav aria-label="Account" className="ml-auto flex items-center gap-2">
+            <Button asChild variant="ghost">
+              <Link href="/login">Sign in</Link>
+            </Button>
+            <Button asChild>
+              <Link href="/register">Create account</Link>
+            </Button>
+          </nav>
         </div>
       </header>
 
@@ -57,6 +65,14 @@ export default function LandingPage() {
             Ask a question, see exactly where the answer comes from, and track your requests without
             visiting an office.
           </p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild size="lg" className="h-11 px-5">
+              <Link href="/register">Create a student account</Link>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="h-11 px-5">
+              <Link href="/login">Sign in</Link>
+            </Button>
+          </div>
         </section>
 
         <section aria-labelledby="features-heading" className="border-t bg-muted/40">

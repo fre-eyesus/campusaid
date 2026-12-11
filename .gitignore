@@ -23,3 +23,6 @@ storage/
 coverage/
 playwright-report/
 test-results/
+
+# Local dev account passwords
+.dev-credentials

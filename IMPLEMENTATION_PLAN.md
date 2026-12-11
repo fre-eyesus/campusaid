@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phase 1 complete. Phase 2 (authentication and authorization) is next.
+**Current status:** Phases 1-3 complete. Phase 4 (document management and ingestion) is next.
 
 ---
 
@@ -39,37 +39,42 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Deferred on purpose:** the landing page has no Sign in / Register buttons yet. Those pages arrive in Phase 2, and the PRD forbids placeholder buttons.
 
-## Phase 2 — Authentication and Authorization
+## Phase 2 — Authentication and Authorization ✅
 
-**Deliverable:** Students can register, log in, and log out. Role-based routes work and are enforced in the backend.
+**Deliverable:** Students can register, log in, and log out. Role-based routes work and are enforced in the backend. **Verified 2026-12-11.**
 
-- [ ] Models: `users`, `departments`, `refresh_tokens`, `password_reset_tokens` and their migration
-- [ ] Argon2id hashing and password strength policy (min 10 chars, mixed classes, not equal to email)
-- [ ] `POST /auth/register` (student only, unique email and student ID, role never accepted from input)
-- [ ] `POST /auth/login`, which sets the access, refresh, and CSRF cookies; generic error message; updates `last_login_at`
-- [ ] `POST /auth/refresh` (rotation plus reuse detection that revokes the token family)
-- [ ] `POST /auth/logout` (revokes the refresh token and clears cookies)
-- [ ] `POST /auth/forgot-password` and `POST /auth/reset-password` (hashed, single-use, 30-minute token, `EmailSender` abstraction, no account enumeration)
-- [ ] `GET /auth/me`, `GET/PATCH /users/me` (no editable role or student ID)
-- [ ] Dependencies: `current_user`, `require_role`, `require_permission`
-- [ ] CSRF double-submit middleware
-- [ ] Rate limiter on auth routes
-- [ ] Audit logging service and hooks for login, registration, and password reset
-- [ ] Frontend: login, register, forgot/reset password pages (RHF + Zod), auth context, role redirect, `middleware.ts` guards
-- [ ] Tests: unit (hashing, policy, token rotation) and integration (full auth flow, CSRF rejection, rate limit, inactive user blocked)
+- [x] Models: `users`, `departments`, `refresh_tokens`, `password_reset_tokens` and their migration (`0002`)
+- [x] Argon2id hashing and password strength policy (min 10 chars, three of four character classes, must not contain the email name)
+- [x] `POST /auth/register` (student only, unique email and student ID, unknown fields such as `role` rejected with 422)
+- [x] `POST /auth/login`, which sets the access, refresh, and CSRF cookies; generic error message; updates `last_login_at`
+- [x] `POST /auth/refresh` (rotation plus reuse detection that revokes the token family; `rotated_at` separates theft from a normal logout)
+- [x] `POST /auth/logout` (revokes the refresh token family and clears cookies)
+- [x] `POST /auth/forgot-password` and `POST /auth/reset-password` (hashed, single-use, 30-minute token in the URL fragment; console or SMTP `EmailSender`; no account enumeration; a newer link invalidates older ones; a reset signs out every session)
+- [x] `GET /auth/me`, `GET/PATCH /users/me` (role, student ID, email not editable), plus `POST /users/me/password`
+- [x] Dependencies: `get_current_user` (role and active status re-read from the DB on every request), `require_role`, `require_permission`
+- [x] CSRF double-submit middleware
+- [x] Rate limiter on login, registration, and password-recovery routes
+- [x] Audit logging service and hooks for login (success and failure), logout, registration, password reset and change, token reuse
+- [x] `python -m app.cli create-admin` for the first administrator (password from env or prompt)
+- [x] Frontend: login, register, forgot/reset password pages (RHF + Zod), session via TanStack Query, role redirect, `proxy.ts` guards, app shell with account menu, role home pages, profile page
+- [x] Tests: unit (hashing, policy, JWT, rate limiter) and integration (full auth flow, CSRF rejection, rate limit, inactive user, refresh rotation and theft detection, password reset)
 
-## Phase 3 — Core Data and Services
+## Phase 3 — Core Data and Services ✅
 
-**Deliverable:** All relational models and the shared service layer are in place and tested.
+**Deliverable:** All relational models and the shared service layer are in place and tested. **Verified 2026-12-11.**
 
-- [ ] Models and migrations: `course_inquiries`, `transcript_requests`, `transcript_request_types`, `request_responses`, `request_status_history`, `notifications`, `audit_logs` (append-only grants)
-- [ ] Admin user management: `GET/POST /admin/users`, `PATCH /admin/users/{id}`, `PATCH /admin/users/{id}/status`
-- [ ] Department CRUD (`/admin/departments`)
-- [ ] Transcript request type CRUD (`/admin/transcript-request-types`)
-- [ ] Shared request status machine and transition validation
-- [ ] Notification service and `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all`
-- [ ] Object-policy helpers (student-owner, staff-assigned/department, admin-all) returning 404 on denial
-- [ ] Tests: status machine table tests, policy matrix tests, admin endpoints
+- [x] Models and migration: `course_inquiries`, `transcript_requests`, `transcript_request_types` (3 PRD defaults seeded), `request_responses`, `request_status_history`, `notifications`, `audit_logs` (append-only via trigger)
+- [x] Admin user management: `GET/POST /admin/users` (search, role/status/department filters, pagination), `GET/PATCH /admin/users/{id}`, `PATCH /admin/users/{id}/status`. Guards: no self role change or self-deactivation, at least one active admin, students can't be converted, deactivation ends sessions
+- [x] Department endpoints: `GET /departments`, `POST/PATCH/DELETE /admin/departments` (delete blocked while in use)
+- [x] Transcript request types: `GET /transcript-request-types` (active), `GET/POST/PATCH /admin/transcript-request-types`
+- [x] `GET /admin/audit-logs` with filters (pulled forward from Phase 7 so the logs can be checked now)
+- [x] Shared request status machine and transition validation
+- [x] Status-change service: optimistic guard, history row, student notification, and audit entry in one transaction; admin assignment with staff notification
+- [x] Notification service and `GET /notifications`, `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all`
+- [x] Object-policy helpers (student-owner, staff-assigned/department, admin-all) returning 404 on denial
+- [x] Tests: status machine matrix (all 74 transition pairs), visibility matrix, admin endpoint × role access matrix, IDOR on notifications, audit immutability
+
+**Note:** the HTTP endpoints for inquiries and transcript requests themselves are Phase 6. Phase 3 delivers the models and shared services they will use.
 
 ## Phase 4 — Document Management and Ingestion
 
@@ -168,7 +173,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-12-10 | Modular monolith plus a DB-backed ingestion worker | PRD §7.7, async ingestion without extra infrastructure |
-| 2026-12-10 | Cookie JWT (access + rotating refresh) with double-submit CSRF, proxied through Next.js rewrites | Tokens unreadable by JS; same-origin cookies |
+| 2026-12-10 | Cookie JWT (access + rotating refresh) with double-submit CSRF, same-origin | Tokens unreadable by JS; same-origin cookies |
 | 2026-12-10 | Argon2id | PRD §10.2 |
 | 2026-12-10 | Backend-built citations from `S#` labels and strict JSON LLM output | Makes fabricated citations impossible |
 | 2026-12-10 | Two-gate refusal (retrieval score plus model answerability with a valid citation) | PRD §5.8: similarity alone is not enough |
@@ -177,6 +182,12 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-10 | `CORS_ORIGINS` accepts a comma-separated list or a JSON list (`NoDecode`) | The default pydantic-settings JSON parsing crashed on the plain comma-separated value |
 | 2026-12-10 | Separate `db-test` service (port 5433, tmpfs) for automated tests | Tests freely migrate up and down without touching dev data |
 | 2026-12-10 | Staff "authorized" scope = assigned to them, or unassigned in their department | Resolves PRD §3.2 ambiguity |
+| 2026-12-11 | nginx `gateway` service is the single entry point in Docker (`/api/` → backend, rest → frontend) | The Next.js rewrite proxy drops the client IP, which made every user share one rate-limit bucket and logged the frontend's IP in audits. Rewrites remain for `pnpm dev` |
+| 2026-12-11 | `audit_logs` append-only enforced by a trigger rather than DB role grants | Works with a single app DB role; tested |
+| 2026-12-11 | Refresh tokens record `rotated_at`; only replaying a *rotated* token counts as theft | Otherwise a stale cookie after logout or deactivation would raise false theft alerts |
+| 2026-12-11 | Reset links carry the token in the URL fragment (`#token=`) | Fragments are never sent to servers or in `Referer` headers |
+| 2026-12-11 | Input schemas use `extra="forbid"` | Fields like `role` can't be smuggled into registration or profile updates (422) |
+| 2026-12-11 | Test and seed emails use `example.edu` | `email-validator` rejects special-use domains such as `.test` and `.local` |
 
 ## Known Bugs
 
@@ -196,3 +207,21 @@ _None yet._
 | `docker compose up --build` | db, backend, frontend all healthy; migration `0001` applied |
 | `GET /api/v1/health` through the frontend proxy | 200 with `vector` and `citext` both `true`; security headers and request ID present |
 | Landing page in browser | Renders with live status "All systems operational"; no horizontal overflow at 375 px |
+
+### Phases 2-3 (2026-12-11)
+
+| Check | Result |
+|---|---|
+| Backend `pytest` (unit + integration on Postgres 16/pgvector) | 192 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app` | Clean |
+| Frontend `vitest` (API client, session refresh, redirects, validation) | 20 passed |
+| Frontend `eslint`, `tsc --noEmit`, `prettier --check`, `next build` | Clean |
+| `docker compose up --build` | db, backend, frontend, gateway healthy; migration `0002` applied |
+| Browser: register → student dashboard | Works; student ID normalised; only `ca_csrf` readable by JS |
+| Browser: student opens `/admin` | Redirected to `/dashboard`; `GET /api/v1/admin/users` returns 403 |
+| Browser: sign out, open `/profile` | Cookies cleared; redirected to `/login?next=/profile` |
+| Browser: wrong password, then admin sign-in | Generic error; then returned to `/profile` |
+| Browser: profile edit, admin API without CSRF header | Saved with toast; 403 `CSRF_FAILED` |
+| Browser: forgot → emailed link → reset → sign in | Old password 401, new password 200; token removed from address bar |
+| Audit IP through gateway | Real client IP recorded; spoofed `X-Forwarded-For` overwritten |
+| Mobile 375 px (dashboard, profile) | No horizontal overflow (fixed a header overflow found during this check) |
