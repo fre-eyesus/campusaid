@@ -16,8 +16,9 @@ from app.modules.conversations.models import (
     MessageCitation,
     MessageRole,
 )
+from app.modules.notifications.service import notify_system_problem
 from app.modules.rag.prompts import Turn
-from app.modules.rag.service import MAX_HISTORY_TURNS, Assistant
+from app.modules.rag.service import MAX_HISTORY_TURNS, AIUnavailableError, Assistant
 from app.modules.users.models import User
 
 DEFAULT_TITLE = "New conversation"
@@ -136,7 +137,21 @@ def ask(
     # Saved before calling the model, so a provider failure doesn't lose the question.
     db.commit()
 
-    answer = assistant.answer(db, content, history, private=private)
+    try:
+        answer = assistant.answer(db, content, history, private=private)
+    except AIUnavailableError:
+        db.rollback()
+        notify_system_problem(
+            db,
+            title="The AI assistant is unavailable",
+            message=(
+                "A question couldn't be answered because the AI provider failed. Check the "
+                "provider settings and the backend log."
+            ),
+            type="system.ai_unavailable",
+        )
+        db.commit()
+        raise
 
     now = datetime.now(UTC)
     reply = Message(

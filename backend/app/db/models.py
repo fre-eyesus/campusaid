@@ -10,6 +10,7 @@ from app.modules.requests.models import (
     CourseInquiry,
     RequestResponse,
     RequestStatusHistory,
+    ResponseDocument,
     TranscriptRequest,
     TranscriptRequestType,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "RefreshToken",
     "RequestResponse",
     "RequestStatusHistory",
+    "ResponseDocument",
     "TranscriptRequest",
     "TranscriptRequestType",
     "User",

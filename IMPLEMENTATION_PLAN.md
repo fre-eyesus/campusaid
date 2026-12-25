@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-5 complete. Phase 6 (student service workflows) is next.
+**Current status:** Phases 1-6 complete. Phase 7 (frontend dashboards and UI) is next.
 
 ---
 
@@ -113,18 +113,21 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 - [x] Rate limit on message endpoint; `retrieval_meta` returned to admins only
 - [x] Tests: refusal gates, citation validator (hallucinated label dropped), prompt-injection document, provider failure path, ownership
 
-## Phase 6 — Student Service Workflows
+## Phase 6 — Student Service Workflows ✅
 
-**Deliverable:** End-to-end inquiry and transcript request lifecycles with responses, history, and notifications.
+**Deliverable:** End-to-end inquiry and transcript request lifecycles with responses, history, and notifications. **Verified 2026-12-25** (API only; the screens are Phase 7).
 
-- [ ] Inquiries: submit (with optional attachment plus validation), `GET /inquiries/my`, staff list (filter by status, search by student ID or title), detail, update, respond (public or internal), status change
-- [ ] Transcripts: submit (snapshot fields, configurable type), `GET /transcript-requests/my`, staff list, detail, update, respond, status change, completion notes
-- [ ] Admin assignment endpoints and notifications to assigned staff
-- [ ] Student reply while in `waiting_for_student` moves the request back to `under_review`
-- [ ] Idempotency keys on submit
-- [ ] Internal notes never serialized to students (tested)
-- [ ] Notifications for every event in PRD FR-027
-- [ ] Tests: full lifecycle integration tests, IDOR tests (student A vs B, staff from another department)
+- [x] Inquiries: submit (with optional attachment plus validation), `GET /inquiries/my`, staff list (filter by status, search by student ID or title), detail, update, respond (public or internal), status change
+- [x] Transcripts: submit (snapshot fields, configurable type), `GET /transcript-requests/my`, staff list, detail, update, respond, status change, completion notes
+- [x] Admin assignment endpoints and notifications to assigned staff
+- [x] Student reply while in `waiting_for_student` moves the request back to `under_review`
+- [x] Idempotency keys on submit
+- [x] Internal notes never serialized to students (tested)
+- [x] Notifications for every event in PRD FR-027
+- [x] Tests: full lifecycle integration tests, IDOR tests (student A vs B, staff from another department)
+- [x] Staff can link official documents to a reply (PRD §2.1 C); `GET /documents` lists the documents in force for every signed-in user
+- [x] Open requests return to the department's shared list when their staff member is deactivated or promoted
+- [x] Administrators are notified about changes to administrator access and when the AI assistant is down (once until read)
 
 ## Phase 7 — Frontend Dashboards and UI
 
@@ -201,6 +204,12 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-25 | Emails and the student's own name and ID are removed from text sent to AI providers | PRD §10.3 |
 | 2026-12-25 | One 55-second budget covers every provider call for an answer | The user always gets the app's own error, not a gateway timeout |
 | 2026-12-25 | Contradicting documents are reported with both sources instead of refused | PRD §5.9; it conflicts with the last refusal case in §5.8, and showing both is more useful |
+| 2026-12-25 | Rejecting a request or asking for information requires a note, which the student sees | A bare "Rejected" or "Waiting" leaves the student stuck |
+| 2026-12-25 | A transcript request takes the student's name and ID from their account, not the form | Nobody can request a transcript in someone else's name |
+| 2026-12-25 | Students can edit a request only while it is `submitted`; afterwards they reply instead | Staff never work from text that changes under them |
+| 2026-12-25 | Closed requests accept internal notes only | A new problem gets a new request with its own history |
+| 2026-12-25 | New requests notify the assignee, else the department's staff, else administrators | A request always reaches someone |
+| 2026-12-25 | Student and staff responses use separate output models | Internal notes and assignment details can't leak through a forgotten filter |
 
 ## Known Bugs
 
@@ -264,3 +273,13 @@ _None yet._
 | Docker: no API key | `503 AI_UNAVAILABLE` |
 
 **Not yet tested:** a real language model. Answer quality, refusal rate, and the similarity threshold are measured and tuned in Phase 8.
+
+### Phase 6 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 350 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app`, `alembic check` | Clean |
+| Docker: inquiry with attachment, submitted twice, through to resolved | One request; full history; internal note hidden from the student |
+| Docker: transcript request through to completed | Every step works; completion note shown to the student |
+| Docker: student and staff notifications | Sent as expected |

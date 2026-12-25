@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     rate_limit_register_per_minute: int = 5
     rate_limit_password_reset_per_minute: int = 5
     rate_limit_ai_per_minute: int = 20
+    rate_limit_requests_per_minute: int = 20
 
     # Email (password recovery). "console" writes emails to the backend log (development only).
     email_backend: Literal["console", "smtp"] = "console"
@@ -97,6 +98,9 @@ class Settings(BaseSettings):
     worker_max_attempts: int = Field(default=3, ge=1)
     # A job still marked running after this long belongs to a crashed worker.
     worker_lease_seconds: int = Field(default=900, ge=60)
+
+    # Files attached to inquiries
+    max_attachment_mb: int = Field(default=5, ge=1, le=20)
 
     # Storage
     storage_provider: Literal["local", "s3"] = "local"
