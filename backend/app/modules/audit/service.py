@@ -34,6 +34,16 @@ class AuditAction(StrEnum):
     REQUEST_TYPE_UPDATED = "transcript_request_type.updated"
     REQUEST_STATUS_CHANGED = "request.status_changed"
     REQUEST_ASSIGNED = "request.assigned"
+    DOCUMENT_UPLOADED = "document.uploaded"
+    DOCUMENT_UPDATED = "document.updated"
+    DOCUMENT_APPROVED = "document.approved"
+    DOCUMENT_REJECTED = "document.rejected"
+    DOCUMENT_ACTIVATED = "document.activated"
+    DOCUMENT_DEACTIVATED = "document.deactivated"
+    DOCUMENT_REPROCESS_REQUESTED = "document.reprocess_requested"
+    DOCUMENT_PROCESSED = "document.processed"
+    DOCUMENT_PROCESSING_FAILED = "document.processing_failed"
+    DOCUMENT_DELETED = "document.deleted"
 
 
 def _valid_ip(value: str | None) -> str | None:

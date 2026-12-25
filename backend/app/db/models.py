@@ -3,6 +3,7 @@
 from app.db.base import Base
 from app.modules.audit.models import AuditLog
 from app.modules.auth.models import PasswordResetToken, RefreshToken
+from app.modules.documents.models import Document, DocumentChunk, IngestionJob
 from app.modules.notifications.models import Notification
 from app.modules.requests.models import (
     CourseInquiry,
@@ -18,6 +19,9 @@ __all__ = [
     "Base",
     "CourseInquiry",
     "Department",
+    "Document",
+    "DocumentChunk",
+    "IngestionJob",
     "Notification",
     "PasswordResetToken",
     "RefreshToken",

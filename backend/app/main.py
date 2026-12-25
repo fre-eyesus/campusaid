@@ -12,6 +12,7 @@ from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.rate_limit import RateLimiter
+from app.storage.backends import build_storage
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.rate_limiter = RateLimiter(enabled=settings.rate_limit_enabled)
     app.state.email_sender = build_email_sender(settings)
+    app.state.storage = build_storage(settings)
 
     # Middleware added later wraps earlier ones: RequestContext → CORS → CSRF → routes.
     app.add_middleware(CSRFMiddleware)

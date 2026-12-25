@@ -1,7 +1,9 @@
 import json
 import logging
+from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
@@ -99,3 +101,16 @@ def test_cors_origins_accepts_json_list_env_var(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("CORS_ORIGINS", '["http://a.test"]')
     settings = Settings(secret_key="x" * 32, database_url="postgresql+psycopg://u:p@h/db")
     assert settings.cors_origins == ["http://a.test"]
+
+
+def test_env_example_is_a_valid_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Environment values are always text, so load the documented file the way Docker does."""
+    example = Path(__file__).resolve().parents[3] / ".env.example"
+    values = dotenv_values(example)
+    for name, value in values.items():
+        monkeypatch.setenv(name, value or "")
+    settings = Settings(_env_file=None)
+    assert settings.embedding_dim == 1536
+    assert settings.smtp_host is None
+    assert settings.effective_embedding_provider == "openai"
+    assert values["CHUNK_SIZE_TOKENS"] == str(settings.chunk_size_tokens)

@@ -57,6 +57,24 @@ services:
       timeout: 5s
       retries: 6
 
+  # Processes uploaded documents in the background (same image as the backend).
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-campusaid}:${POSTGRES_PASSWORD:-campusaid}@db:5432/${POSTGRES_DB:-campusaid}
+      STORAGE_PATH: /data/storage
+    depends_on:
+      # The backend applies migrations before it becomes healthy.
+      backend:
+        condition: service_healthy
+    volumes:
+      - storage:/data/storage
+    restart: unless-stopped
+    # Time to finish the current document before being stopped.
+    stop_grace_period: 60s
+
   frontend:
     build:
       context: ./frontend

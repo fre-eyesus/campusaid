@@ -4,7 +4,7 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phases 1-3 complete (foundation, authentication and roles, core data and services). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-4 complete (foundation, authentication and roles, core data and services, document processing). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
@@ -76,6 +76,15 @@ With `EMAIL_BACKEND=console` (the default, and refused in production), reset ema
 docker compose logs backend | grep -A8 "Email (console backend)"
 ```
 
+### Upload documents
+
+Uploaded documents are processed by the `worker` service, which needs an embedding provider:
+
+- **Real:** set `OPENAI_API_KEY` in `.env`.
+- **Offline (development only):** set `EMBEDDING_PROVIDER=fake`. It matches shared words, not meaning.
+
+Switching providers later requires reprocessing existing documents. There are no document screens yet (Phase 7), so use the API docs at http://localhost:8000/api/docs: `POST /admin/documents`, then `PATCH /admin/documents/{id}/approval` once its status is `processed`. Fictional samples are in [backend/seed/documents](backend/seed/documents).
+
 ## Local Development (without Docker for the apps)
 
 Start only the database:
@@ -113,8 +122,9 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `EMAIL_BACKEND`, `EMAIL_FROM`, `SMTP_*` | Outgoing email (`console` for development, `smtp` otherwise) |
 | `BACKEND_URL` | Backend address for the Next.js dev proxy (needed at build time) |
 | `NEXT_PUBLIC_API_URL` | API base path used by the browser (default `/api/v1`) |
-| `LLM_*`, `OPENAI_API_KEY`, `EMBEDDING_*` | AI provider settings (used from Phase 4) |
-| `STORAGE_PROVIDER`, `STORAGE_PATH` | Document storage (used from Phase 4) |
+| `LLM_*`, `OPENAI_API_KEY`, `EMBEDDING_*` | AI provider settings |
+| `CHUNK_*`, `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Document processing limits |
+| `STORAGE_PROVIDER`, `STORAGE_PATH`, `S3_*` | Document storage |
 
 ## Database Migrations
 
@@ -134,7 +144,7 @@ docker compose --profile test up -d db-test
 ```
 
 ```bash
-cd backend && uv run pytest
+cd backend && uv run pytest -n 3
 ```
 
 Lint, format check, and type-check:

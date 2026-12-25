@@ -15,6 +15,10 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# Bundle the tokenizer data so ingestion never downloads it at run time.
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken
+RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" && chmod -R a+rX /opt/tiktoken
+
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app

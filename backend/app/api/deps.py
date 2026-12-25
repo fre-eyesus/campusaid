@@ -19,6 +19,7 @@ from app.core.rate_limit import RateLimiter, client_ip
 from app.core.security import InvalidTokenError, decode_access_token
 from app.db.session import get_db
 from app.modules.users.models import User, UserRole
+from app.storage.backends import StorageBackend
 
 DB = Annotated[Session, Depends(get_db)]
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -34,12 +35,18 @@ def get_email_sender(request: Request) -> EmailSender:
     return sender
 
 
+def get_storage(request: Request) -> StorageBackend:
+    storage: StorageBackend = request.app.state.storage
+    return storage
+
+
 def get_client_ip(request: Request) -> str:
     return client_ip(request)
 
 
 Limiter = Annotated[RateLimiter, Depends(get_rate_limiter)]
 Mailer = Annotated[EmailSender, Depends(get_email_sender)]
+Storage = Annotated[StorageBackend, Depends(get_storage)]
 ClientIP = Annotated[str, Depends(get_client_ip)]
 
 
@@ -85,3 +92,4 @@ def require_permission(permission: str) -> Callable[[User], User]:
 AdminUser = Annotated[User, Depends(require_role(UserRole.ADMIN))]
 StaffOrAdmin = Annotated[User, Depends(require_role(UserRole.STAFF, UserRole.ADMIN))]
 StudentUser = Annotated[User, Depends(require_role(UserRole.STUDENT))]
+DocumentManager = Annotated[User, Depends(require_permission("documents:manage"))]

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import health
 from app.modules.auth.router import router as auth_router
+from app.modules.documents.router import router as documents_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.requests.types_router import router as request_types_router
 from app.modules.users.admin_router import router as admin_router
@@ -14,3 +15,4 @@ api_router.include_router(users_router)
 api_router.include_router(notifications_router)
 api_router.include_router(request_types_router)
 api_router.include_router(admin_router)
+api_router.include_router(documents_router)

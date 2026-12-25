@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-3 complete. Phase 4 (document management and ingestion) is next.
+**Current status:** Phases 1-4 complete. Phase 5 (RAG assistant) is next.
 
 ---
 
@@ -76,22 +76,23 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Note:** the HTTP endpoints for inquiries and transcript requests themselves are Phase 6. Phase 3 delivers the models and shared services they will use.
 
-## Phase 4 — Document Management and Ingestion
+## Phase 4 — Document Management and Ingestion ✅
 
-**Deliverable:** An admin uploads a PDF or TXT file. The worker extracts, chunks, embeds, and stores it, and the status is visible.
+**Deliverable:** An admin uploads a PDF or TXT file. The worker extracts, chunks, embeds, and stores it, and the status is visible. **Verified 2026-12-25** (API only; the screens are Phase 7).
 
-- [ ] `StorageBackend` (local plus S3 stub with interface tests)
-- [ ] Models: `documents`, `document_chunks` (`vector(1536)`, HNSW index), `ingestion_jobs`
-- [ ] Upload validation: extension, magic bytes, size, SHA-256 duplicate, empty/unparseable rejection
-- [ ] `EmbeddingProvider` interface: OpenAI-compatible and deterministic fake
-- [ ] Extraction (pypdf per page, UTF-8 TXT), cleaning, heading detection
-- [ ] Token-aware chunker (800/150, configurable, paragraph and section aware)
-- [ ] Worker: job claim (`SKIP LOCKED`), retries, failure status, and an admin notification on failure
-- [ ] Atomic reprocessing and versioning (`supersedes_id`, `is_current_version` flip)
-- [ ] Admin endpoints: upload, list/search/filter, detail, metadata patch, approve, activate/deactivate, reprocess, delete
-- [ ] Audit log entries for all document actions
-- [ ] Fictional sample documents in `backend/seed/documents/`, each with a "SAMPLE – NOT OFFICIAL POLICY" banner
-- [ ] Tests: chunker unit tests, validator fuzz cases (fake PDF, binary as `.txt`, empty, oversized, duplicate), ingestion integration test
+- [x] `StorageBackend`: local (atomic writes, path-traversal guard) and S3 (tested against a stub, not yet a real bucket)
+- [x] Models and migration `0003`: `documents`, `document_chunks` (`vector(1536)`, HNSW index), `ingestion_jobs`
+- [x] Upload validation: extension, magic bytes, size, SHA-256 duplicate, damaged/encrypted/empty/image-only rejection
+- [x] PDF parsing in a separate process with a timeout, a memory cap, and no access to app secrets
+- [x] `EmbeddingProvider` interface: OpenAI-compatible and deterministic fake
+- [x] Extraction (pypdf per page, UTF-8 TXT), cleaning (running headers, hyphenation, ligatures), heading detection
+- [x] Token-aware chunker (800/150, configurable, sentence and section aware)
+- [x] Worker: job claim (`SKIP LOCKED`), retries with backoff, crash recovery, failure status, and a notification to admins and the uploader
+- [x] Atomic reprocessing and versioning (the old version stays in use until the new one is processed and approved)
+- [x] Endpoints under `/admin/documents`: upload, list/search/filter, detail, versions, chunks, original file, metadata, approval, activate/deactivate, reprocess, delete
+- [x] Audit log entries for all document actions
+- [x] Five fictional sample documents in `backend/seed/documents/`, each labelled "SAMPLE - NOT OFFICIAL POLICY"
+- [x] Tests: chunker, validators, providers, storage, access matrix, versioning, retries, worker crashes
 
 ## Phase 5 — RAG Assistant
 
@@ -188,6 +189,12 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-11 | Reset links carry the token in the URL fragment (`#token=`) | Fragments are never sent to servers or in `Referer` headers |
 | 2026-12-11 | Input schemas use `extra="forbid"` | Fields like `role` can't be smuggled into registration or profile updates (422) |
 | 2026-12-11 | Test and seed emails use `example.edu` | `email-validator` rejects special-use domains such as `.test` and `.local` |
+| 2026-12-25 | Upload queues processing at once; approval is a separate step that requires successful processing | PRD Workflow B: the administrator reviews the result before approving |
+| 2026-12-25 | Document versions share a `series_id`; a partial unique index allows one current version | The database itself prevents two versions being retrieved together |
+| 2026-12-25 | Withdrawing or deleting a current version does not bring the previous one back | Outdated rules must never return silently; upload or approve a version explicitly |
+| 2026-12-25 | Every chunk stores its `embedding_model` | Vectors from different models aren't comparable; Phase 5 retrieval must filter on it |
+| 2026-12-25 | Staff with `can_manage_documents` get every document action, including approval | PRD §3.2 grants "document-management permission" as a whole |
+| 2026-12-25 | Tests run in parallel, one database per process (`pytest -n 3`) | Keeps the growing suite under 20 seconds |
 
 ## Known Bugs
 
@@ -225,3 +232,16 @@ _None yet._
 | Browser: forgot → emailed link → reset → sign in | Old password 401, new password 200; token removed from address bar |
 | Audit IP through gateway | Real client IP recorded; spoofed `X-Forwarded-For` overwritten |
 | Mobile 375 px (dashboard, profile) | No horizontal overflow (fixed a header overflow found during this check) |
+
+### Phase 4 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 267 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app` | Clean |
+| `alembic check` | Models and migrations match |
+| Docker: upload without an API key | Status `failed` with a clear reason; admin notified |
+| Docker: reprocess, approve, new version (offline fake embeddings) | 5 sample documents indexed; guide v2 replaced v1 on approval |
+| Docker: duplicate upload; student access | 409; 403 |
+
+**Not yet tested:** real OpenAI embeddings (no API key configured) and a real S3 bucket.
