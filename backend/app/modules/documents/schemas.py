@@ -93,3 +93,14 @@ class ChunkOut(BaseModel):
     token_count: int
     embedding_model: str
     details: dict[str, Any]
+
+
+class PassageOut(BaseModel):
+    document_id: uuid.UUID
+    document_title: str
+    academic_period: str | None
+    version: int
+    chunk_id: uuid.UUID
+    page_number: int | None
+    section_title: str | None
+    content: str

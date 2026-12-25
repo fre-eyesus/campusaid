@@ -216,6 +216,53 @@ class Factory:
         self.db.commit()
         return item
 
+    def document(self, title: str, *chunks: str, **fields: Any) -> Any:
+        """An approved, processed, retrievable document, one passage per chunk."""
+        from app.modules.documents.models import (
+            ApprovalStatus,
+            Document,
+            DocumentCategory,
+            DocumentChunk,
+            ProcessingStatus,
+        )
+        from app.providers.embeddings import FakeEmbeddingProvider
+
+        n = self._next()
+        provider = FakeEmbeddingProvider(1536)
+        values: dict[str, Any] = {
+            "title": title,
+            "category": DocumentCategory.OTHER,
+            "original_filename": f"doc{n}.txt",
+            "storage_key": f"documents/test-{n}.txt",
+            "mime_type": "text/plain",
+            "size_bytes": 1,
+            "content_sha256": f"{n:064d}",
+            "approval_status": ApprovalStatus.APPROVED,
+            "processing_status": ProcessingStatus.PROCESSED,
+        } | fields
+        if "uploaded_by" not in values:
+            values["uploaded_by"] = self.user("admin").id
+        document = Document(**values)
+        self.db.add(document)
+        self.db.flush()
+        for index, (content, vector) in enumerate(
+            zip(chunks, provider.embed(list(chunks)), strict=True)
+        ):
+            self.db.add(
+                DocumentChunk(
+                    document_id=document.id,
+                    chunk_index=index,
+                    content=content,
+                    page_number=index + 1,
+                    section_title=f"Section {index + 1}",
+                    token_count=10,
+                    embedding=vector,
+                    embedding_model=provider.model,
+                )
+            )
+        self.db.commit()
+        return document
+
 
 @pytest.fixture
 def factory(db: Session) -> Factory:

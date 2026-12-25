@@ -161,8 +161,8 @@ erDiagram
 |---|---|
 | `users` | `role` enum(`student`,`staff`,`admin`). Adds `can_manage_documents bool` (staff document permission, PRD §3.2) and `last_login_at`. Unique `email` (citext) and partial unique index on `student_id`. |
 | `departments` | As PRD. |
-| `conversations`, `messages` | `messages.role` enum(`user`,`assistant`). Adds `is_refusal bool` and `retrieval_meta jsonb` (scores and chunk IDs, exposed only to admins). |
-| `message_citations` | Adds `label` (`S1`…) and `section_title`. FK to `document_chunks` uses `ON DELETE SET NULL`, and the excerpt is copied, so history survives reprocessing. |
+| `conversations`, `messages` | `messages.role` enum(`user`,`assistant`). Adds `is_refusal bool`, `conflict bool`, and `retrieval_meta jsonb` (scores and chunk IDs, exposed only to admins). |
+| `message_citations` | Adds `label` (`S1`…) and `section_title`. FKs to `documents` and `document_chunks` use `ON DELETE SET NULL`, and the title and excerpt are copied, so history survives reprocessing and deletion. |
 | `documents` | Adds `content_sha256` (duplicate detection), `mime_type`, `size_bytes`, `page_count`, `academic_period`, `series_id` (shared by all versions), `supersedes_id` (self-FK), `is_current_version` (at most one per series), `processing_error`. `approval_status` enum(`pending`,`approved`,`rejected`). `processing_status` enum(`queued`,`processing`,`processed`,`failed`). |
 | `document_chunks` | `embedding vector(1536)` with HNSW index (`vector_cosine_ops`). `token_count`, `embedding_model`. Unique (`document_id`,`chunk_index`). |
 | `course_inquiries` | Adds `attachment_storage_key` (optional) and `idempotency_key` (prevents duplicate submits). |
@@ -265,11 +265,12 @@ flowchart LR
   2. a generation gate: the model must return `answerable: true` **and** cite at least one valid `S#` that was actually supplied.
 
   Either gate failing produces the standard refusal text with a next-step suggestion.
-- **Prompt-injection resistance:** the system prompt sits in the system role. Chunks go in the user turn inside delimited `<source>` blocks, with an explicit instruction that source text is data. Any delimiter look-alikes inside chunk text are escaped. The output is a strict JSON schema, so an injected "ignore previous instructions" can't change what the response contains.
+- **Prompt-injection resistance:** the system prompt sits in the system role. Chunks go in the user turn inside delimited `<source>` blocks, with an explicit instruction that source text is data. Any tag look-alikes inside chunk text are escaped. The output is a strict JSON schema, so an injected "ignore previous instructions" can't change what the response contains.
 - **Citations (D8):** `used_sources` is intersected with the supplied set. Unknown labels are dropped and logged as a citation-validation failure. Each citation is built from the DB row: title, page, section, excerpt.
 - **Conflicts (PRD §5.9):** the prompt requires an explicit `conflict` flag when sources disagree. Retrieval prefers `is_current_version`. If the flag is set, the UI shows both sources plus a "confirm with department" notice.
-- **Failures (PRD §5.10):** provider calls have timeouts (embed 10 s, LLM 30 s) and 2 retries with backoff. If they fail, the API returns `503 AI_UNAVAILABLE` with a friendly message, never a fabricated answer. The user message is still saved.
-- **Response shape:** `{ message_id, answer, is_refusal, conflict, citations[], created_at, retrieval_meta? }`. `retrieval_meta` is included only for admins.
+- **Privacy:** email addresses and the student's own name and ID are removed from everything sent to a provider.
+- **Failures (PRD §5.10):** provider calls have timeouts (embed 10 s, LLM 25 s) and 2 retries, all within a 55 s budget per question. If they fail, the API returns `503 AI_UNAVAILABLE` with a friendly message, never a fabricated answer. The user message is still saved.
+- **Response shape:** `{ conversation, question, answer }`, where `answer` is a message: `{ id, content, is_refusal, conflict, citations[], created_at, retrieval_meta }`. `retrieval_meta` is null except for admins.
 
 ### 5.3 Configuration
 

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     rate_limit_login_per_minute: int = 10
     rate_limit_register_per_minute: int = 5
     rate_limit_password_reset_per_minute: int = 5
+    rate_limit_ai_per_minute: int = 20
 
     # Email (password recovery). "console" writes emails to the backend log (development only).
     email_backend: Literal["console", "smtp"] = "console"
@@ -60,6 +61,22 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     openai_api_key: str | None = None
+    # Sent only when set: some models reject the parameter.
+    llm_temperature: float | None = Field(default=None, ge=0, le=2)
+    # json_schema makes the API enforce the answer format. Use json_object for compatible
+    # servers without that feature; the reply is validated here either way.
+    llm_response_format: Literal["json_schema", "json_object"] = "json_schema"
+    llm_timeout_seconds: float = Field(default=25, gt=0)
+
+    # Answering questions
+    rag_top_k: int = Field(default=5, ge=1, le=20)
+    rag_similarity_threshold: float = Field(default=0.35, ge=0, le=1)
+    # Weaker passages are still used as context when within this margin of the threshold.
+    rag_context_margin: float = Field(default=0.05, ge=0, le=1)
+    rag_min_supporting_chunks: int = Field(default=1, ge=1)
+    # Total time for one answer. Keep below proxy_read_timeout in gateway/nginx.conf.
+    rag_time_budget_seconds: float = Field(default=55, gt=0)
+    max_question_chars: int = Field(default=1000, ge=50)
     # Embeddings default to the LLM provider's settings; override when they differ.
     embedding_provider: Literal["openai", "fake"] | None = None
     embedding_base_url: str | None = None

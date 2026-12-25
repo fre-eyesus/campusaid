@@ -10,8 +10,8 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import DB, AppSettings, ClientIP, DocumentManager, Storage
-from app.core.errors import AppError, ServiceUnavailableError
+from app.api.deps import DB, AppSettings, ClientIP, CurrentUser, DocumentManager, Storage
+from app.core.errors import AppError, NotFoundError, ServiceUnavailableError
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.documents import service
 from app.modules.documents.models import (
@@ -20,6 +20,7 @@ from app.modules.documents.models import (
     DocumentCategory,
     DocumentChunk,
     ProcessingStatus,
+    retrievable,
 )
 from app.modules.documents.schemas import (
     ActiveUpdate,
@@ -29,10 +30,12 @@ from app.modules.documents.schemas import (
     DocumentFields,
     DocumentOut,
     DocumentUpdate,
+    PassageOut,
 )
 from app.storage.backends import StorageError
 
 router = APIRouter(prefix="/admin/documents", tags=["documents"])
+public_router = APIRouter(prefix="/documents", tags=["documents"])
 Pagination = Annotated[PageParams, Depends(page_params)]
 
 
@@ -213,3 +216,26 @@ def delete_document(
 ) -> Response:
     service.delete_document(db, actor, document_id, storage=storage, ip=ip)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@public_router.get("/{document_id}/chunks/{chunk_id}", response_model=PassageOut)
+def get_passage(document_id: uuid.UUID, chunk_id: uuid.UUID, _: CurrentUser, db: DB) -> PassageOut:
+    """A cited passage. Only documents the assistant may currently use are visible here."""
+    row = db.execute(
+        select(DocumentChunk, Document)
+        .join(Document, Document.id == DocumentChunk.document_id)
+        .where(DocumentChunk.id == chunk_id, Document.id == document_id, retrievable())
+    ).first()
+    if row is None:
+        raise NotFoundError("This passage is no longer available.")
+    chunk, document = row
+    return PassageOut(
+        document_id=document.id,
+        document_title=document.title,
+        academic_period=document.academic_period,
+        version=document.version,
+        chunk_id=chunk.id,
+        page_number=chunk.page_number,
+        section_title=chunk.section_title,
+        content=chunk.content,
+    )

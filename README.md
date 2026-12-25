@@ -4,7 +4,7 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phases 1-4 complete (foundation, authentication and roles, core data and services, document processing). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-5 complete (foundation, authentication and roles, core data and services, document processing, AI assistant). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
@@ -76,14 +76,22 @@ With `EMAIL_BACKEND=console` (the default, and refused in production), reset ema
 docker compose logs backend | grep -A8 "Email (console backend)"
 ```
 
-### Upload documents
+### AI providers
 
-Uploaded documents are processed by the `worker` service, which needs an embedding provider:
+The assistant and the document `worker` need a language model and an embedding model:
 
-- **Real:** set `OPENAI_API_KEY` in `.env`.
-- **Offline (development only):** set `EMBEDDING_PROVIDER=fake`. It matches shared words, not meaning.
+- **Real:** set `OPENAI_API_KEY` in `.env`. Any OpenAI-compatible service works through `LLM_BASE_URL`, `LLM_MODEL`, and the `EMBEDDING_*` settings.
+- **Offline (development only):** set `LLM_PROVIDER=fake` and `RAG_SIMILARITY_THRESHOLD=0.2`. It quotes the best-matching sentence by shared words and doesn't understand meaning.
 
-Switching providers later requires reprocessing existing documents. There are no document screens yet (Phase 7), so use the API docs at http://localhost:8000/api/docs: `POST /admin/documents`, then `PATCH /admin/documents/{id}/approval` once its status is `processed`. Fictional samples are in [backend/seed/documents](backend/seed/documents).
+After switching embedding providers, reprocess existing documents; until then the assistant can't find them.
+
+### Try the assistant
+
+The chat and document screens arrive in Phase 7. Until then, use the API docs at http://localhost:8000/api/docs:
+
+1. As an administrator, `POST /admin/documents`. Fictional samples are in [backend/seed/documents](backend/seed/documents).
+2. When its status is `processed`, approve it with `PATCH /admin/documents/{id}/approval`.
+3. As any user, `POST /conversations`, then ask with `POST /conversations/{id}/messages`.
 
 ## Local Development (without Docker for the apps)
 
@@ -123,6 +131,7 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `BACKEND_URL` | Backend address for the Next.js dev proxy (needed at build time) |
 | `NEXT_PUBLIC_API_URL` | API base path used by the browser (default `/api/v1`) |
 | `LLM_*`, `OPENAI_API_KEY`, `EMBEDDING_*` | AI provider settings |
+| `RAG_*`, `RATE_LIMIT_AI_PER_MINUTE` | Answering limits and evidence threshold |
 | `CHUNK_*`, `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Document processing limits |
 | `STORAGE_PROVIDER`, `STORAGE_PATH`, `S3_*` | Document storage |
 

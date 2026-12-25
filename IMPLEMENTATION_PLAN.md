@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-4 complete. Phase 5 (RAG assistant) is next.
+**Current status:** Phases 1-5 complete. Phase 6 (student service workflows) is next.
 
 ---
 
@@ -94,24 +94,24 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 - [x] Five fictional sample documents in `backend/seed/documents/`, each labelled "SAMPLE - NOT OFFICIAL POLICY"
 - [x] Tests: chunker, validators, providers, storage, access matrix, versioning, retries, worker crashes
 
-## Phase 5 — RAG Assistant
+## Phase 5 — RAG Assistant ✅
 
-**Deliverable:** Students ask questions and get grounded answers with valid citations, or a proper refusal.
+**Deliverable:** Students ask questions and get grounded answers with valid citations, or a proper refusal. **Verified 2026-12-25 with the offline stand-in model; not yet with a real one** (no API key configured). API only; the chat screen is Phase 7.
 
-- [ ] `LLMProvider` interface: OpenAI-compatible (JSON mode) and scripted fake
-- [ ] Models: `conversations`, `messages`, `message_citations`
-- [ ] Query normalization and follow-up condensation
-- [ ] Retrieval: pgvector cosine top-k with eligibility predicate, returning scores
-- [ ] Evidence gate (threshold plus minimum supporting chunks)
-- [ ] Context builder with untrusted-source delimiting and escaping
-- [ ] System prompt (PRD §5.6 rules 1–8) and strict JSON output schema
-- [ ] Citation validator and backend-built citations
-- [ ] Conflict flag handling
-- [ ] Provider timeouts, retries, and `503 AI_UNAVAILABLE`
-- [ ] Conversation endpoints (create, list, get, delete, post message) with ownership checks
-- [ ] `GET /documents/{id}/chunks/{chunk_id}` for the citation panel
-- [ ] Rate limit on message endpoint; `retrieval_meta` returned to admins only
-- [ ] Tests: refusal gates, citation validator (hallucinated label dropped), prompt-injection document, provider failure path, ownership
+- [x] `LLMProvider` interface: OpenAI-compatible (schema-enforced JSON) and an offline fake that quotes the best-matching sentence
+- [x] Models: `conversations`, `messages`, `message_citations`
+- [x] Query normalization and follow-up condensation
+- [x] Retrieval: pgvector cosine top-k with eligibility predicate, returning scores
+- [x] Evidence gate (threshold plus minimum supporting chunks)
+- [x] Context builder with untrusted-source delimiting and escaping
+- [x] System prompt (PRD §5.6 rules 1–8) and strict JSON output schema
+- [x] Citation validator and backend-built citations
+- [x] Conflict flag handling
+- [x] Provider timeouts, retries, and `503 AI_UNAVAILABLE`
+- [x] Conversation endpoints (create, list, get, delete, post message) with ownership checks
+- [x] `GET /documents/{id}/chunks/{chunk_id}` for the citation panel
+- [x] Rate limit on message endpoint; `retrieval_meta` returned to admins only
+- [x] Tests: refusal gates, citation validator (hallucinated label dropped), prompt-injection document, provider failure path, ownership
 
 ## Phase 6 — Student Service Workflows
 
@@ -195,6 +195,12 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-25 | Every chunk stores its `embedding_model` | Vectors from different models aren't comparable; Phase 5 retrieval must filter on it |
 | 2026-12-25 | Staff with `can_manage_documents` get every document action, including approval | PRD §3.2 grants "document-management permission" as a whole |
 | 2026-12-25 | Tests run in parallel, one database per process (`pytest -n 3`) | Keeps the growing suite under 20 seconds |
+| 2026-12-25 | Refusals use one fixed text written by the app, not the model | A model that can't answer may still guess in its explanation |
+| 2026-12-25 | Citations store copies of the passage and title, plus an `is_current` flag when read | Old answers keep their evidence, and readers can see when a source has been replaced |
+| 2026-12-25 | Conversations are private even from administrators | PRD §3.4 lists history as "Own" for every role |
+| 2026-12-25 | Emails and the student's own name and ID are removed from text sent to AI providers | PRD §10.3 |
+| 2026-12-25 | One 55-second budget covers every provider call for an answer | The user always gets the app's own error, not a gateway timeout |
+| 2026-12-25 | Contradicting documents are reported with both sources instead of refused | PRD §5.9; it conflicts with the last refusal case in §5.8, and showing both is more useful |
 
 ## Known Bugs
 
@@ -245,3 +251,16 @@ _None yet._
 | Docker: duplicate upload; student access | 409; 403 |
 
 **Not yet tested:** real OpenAI embeddings (no API key configured) and a real S3 bucket.
+
+### Phase 5 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 320 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app`, `alembic check` | Clean |
+| Docker, offline stand-in: three answerable questions | Correct answers with the right section and page, from the current guide version |
+| Docker, offline stand-in: two unanswerable questions | Refused |
+| Docker, offline stand-in: "How long does an official transcript take?" | Wrongly refused; the stand-in only matches words |
+| Docker: no API key | `503 AI_UNAVAILABLE` |
+
+**Not yet tested:** a real language model. Answer quality, refusal rate, and the similarity threshold are measured and tuned in Phase 8.
