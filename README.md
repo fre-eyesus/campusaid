@@ -4,11 +4,13 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phases 1-7 complete: the application is usable end to end. AI evaluation, the security report, and finalization remain. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-7 complete: the application is usable end to end. The assistant still has to be evaluated with a real AI model, and finalization remains. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
 - [Architecture plan](docs/ARCHITECTURE.md): system design, data model, security, RAG pipeline, evaluation
+- [Evaluation report](docs/EVALUATION_REPORT.md): how the assistant is measured, and the results
+- [Security report](docs/SECURITY_REPORT.md): tests, findings, and accepted risks
 - [Implementation plan](IMPLEMENTATION_PLAN.md): phased checklist, decisions log, test results
 
 ## Tech Stack
@@ -121,7 +123,7 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `SECRET_KEY` | Signing key (min 32 chars) |
 | `DATABASE_URL` | SQLAlchemy URL for PostgreSQL (`postgresql+psycopg://…`) |
 | `CORS_ORIGINS` | Comma-separated allowed origins |
-| `EXPOSE_DOCS` | Serve OpenAPI docs at `/api/docs` |
+| `EXPOSE_DOCS` | Serve OpenAPI docs at `/api/docs` (default: on, except in production) |
 | `FRONTEND_URL` | Public app URL, used in password-reset links |
 | `ACCESS_TOKEN_TTL_MINUTES`, `REFRESH_TOKEN_TTL_DAYS`, `PASSWORD_RESET_TTL_MINUTES` | Session and reset-link lifetimes |
 | `COOKIE_SECURE` | Secure cookies (HTTPS only); defaults to on in production |
@@ -166,4 +168,12 @@ Frontend unit tests, lint, types, and formatting:
 
 ```bash
 cd frontend && pnpm test && pnpm lint && pnpm typecheck && pnpm format:check
+```
+
+## Evaluating the Assistant
+
+Runs 79 questions against fictional documents in a separate database, and updates the [evaluation report](docs/EVALUATION_REPORT.md):
+
+```bash
+cd backend && uv run --env-file ../.env python -m eval.run --sweep
 ```

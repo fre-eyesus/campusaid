@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-7 complete. Phase 8 (evaluation and security) is next.
+**Current status:** Phases 1-7 complete. Phase 8 is complete except for measuring the assistant with a real AI model, which needs an API key. Phase 9 (finalization) is next.
 
 ---
 
@@ -148,17 +148,21 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 - [x] Dashboard endpoints (`/student/dashboard`, `/staff/dashboard`, `/admin/dashboard`), read-only `/admin/settings`, and names in the activity log
 - [x] Library of official documents in force, for every signed-in user
 
-## Phase 8 — Evaluation and Security
+## Phase 8 — Evaluation and Security (waiting for an API key)
 
-**Deliverable:** `docs/EVALUATION_REPORT.md` and `docs/SECURITY_REPORT.md` containing real measured numbers.
+**Deliverable:** `docs/EVALUATION_REPORT.md` and `docs/SECURITY_REPORT.md` containing real measured numbers. **The security report is complete. The evaluation is built and has offline baseline numbers only.**
 
-- [ ] Evaluation dataset (60 or more hand-verified cases across all 6 categories)
-- [ ] Eval runner: retrieval metrics, citation auto-checks, refusal metrics, JSON reports
-- [ ] Human review sheet for correctness and groundedness
-- [ ] Parameter sweep (chunk size × top-k × threshold), then pick the defaults
-- [ ] Security suite: role × endpoint access matrix, role escalation, IDOR, CSRF, rate limits, malicious uploads, SQLi/XSS payloads, prompt-injection documents, secret exposure checks
-- [ ] Fix findings and record mitigations
-- [ ] Write both reports, including known limitations
+- [x] Evaluation dataset: 79 cases across all 6 categories plus malicious input, with evidence quotes checked against the documents
+- [ ] **A person verifies the dataset's expected answers** (drafted by the coding agent)
+- [x] Eval runner: retrieval metrics, citation auto-checks, refusal metrics, JSON reports
+- [x] Human review sheet for correctness and groundedness, and its summary
+- [x] Parameter sweep (chunk size × top-k × threshold)
+- [ ] **Measure the real assistant** and pick the similarity threshold (needs `OPENAI_API_KEY`; one command, see the evaluation report)
+- [ ] **A person scores the real answers** in the review sheet
+- [x] Security suite: role × endpoint matrix for every endpoint, role escalation, IDOR, CSRF, rate limits, malicious uploads, SQLi/XSS payloads, prompt-injection documents, secret exposure checks
+- [ ] Prompt-injection resistance of a real model (part of the evaluation)
+- [x] Six findings fixed and recorded
+- [x] Both reports written, including known limitations
 
 ## Phase 9 — Finalization
 
@@ -216,6 +220,9 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-25 | List filters live in the URL | They survive reloads, links, and the back button |
 | 2026-12-25 | Forms start over after submission, and signing out does a full page load | Next.js keeps visited pages alive with their state: a reused form would be dropped as a duplicate, and a typed password stayed in the page |
 | 2026-12-25 | Answers are rendered as plain text with a small formatter, not as Markdown or HTML | Nothing in an answer can become markup |
+| 2026-12-25 | The endpoint access matrix is generated from the application's own route list | A new endpoint can't be forgotten: tests fail until its access is decided |
+| 2026-12-25 | Evaluation uses a separate `<database>_eval` database and refuses to clear any other | It empties the database it uses |
+| 2026-12-25 | Precision@5 is reported next to the best value the dataset allows | PRD §11.2 asks for 0.70, but most questions have one relevant passage, so 0.20 is the maximum for them |
 
 ## Known Bugs
 
@@ -302,3 +309,15 @@ _None yet._
 | 19 scripted browser tasks as student (phone), staff, and administrator | All pass |
 
 An automated scan doesn't replace a check with a real screen reader, which hasn't been done.
+
+### Phase 8 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 402 passed |
+| Frontend `vitest` | 33 passed |
+| Lint, formatting, and types (both) | Clean |
+| `pip-audit`, `pnpm audit --prod` | No known vulnerabilities |
+| Secrets in the git history | None found |
+| Browser sweep and 19 scripted tasks with the content security policy | All pass |
+| Evaluation with the offline stand-in | Baseline only; see `docs/EVALUATION_REPORT.md` |

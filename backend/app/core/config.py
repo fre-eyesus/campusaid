@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     app_name: str = "CampusAid"
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
-    expose_docs: bool = True
+    # API documentation; by default on, except in production.
+    expose_docs: bool | None = None
 
     # Security
     secret_key: str = Field(min_length=32)
@@ -124,6 +125,10 @@ class Settings(BaseSettings):
         return self.environment == "production"
 
     @property
+    def docs_enabled(self) -> bool:
+        return not self.is_production if self.expose_docs is None else self.expose_docs
+
+    @property
     def secure_cookies(self) -> bool:
         return self.is_production if self.cookie_secure is None else self.cookie_secure
 
@@ -142,6 +147,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_production_safety(self) -> "Settings":
         if self.is_production:
+            if "change-me" in self.secret_key:
+                raise ValueError("SECRET_KEY is still the example value. Generate a new one.")
             if self.email_backend == "console":
                 raise ValueError("EMAIL_BACKEND=console is not allowed in production.")
             if not self.secure_cookies:

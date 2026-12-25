@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CircleCheck } from "lucide-react";
+import Link from "next/link";
 
 import { Section } from "@/components/dashboard/parts";
 import { SummaryList } from "@/components/requests/request-row";
@@ -9,6 +10,10 @@ import { PageHeader } from "@/components/shared/page-header";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/shared/states";
 import { api } from "@/lib/api";
 import type { StaffDashboard as Data, User } from "@/lib/types";
+
+// The most the dashboard endpoint returns.
+const SHOWN = 6;
+const LINK = "font-medium text-primary underline underline-offset-4";
 
 export function StaffDashboard({ user }: { user: User }) {
   const { data, error, isPending, refetch } = useQuery({
@@ -45,7 +50,22 @@ export function StaffDashboard({ user }: { user: User }) {
                 New requests and student replies will appear here, oldest first.
               </EmptyState>
             ) : (
-              <SummaryList requests={data.to_do} />
+              <>
+                <SummaryList requests={data.to_do} />
+                {data.to_do.length >= SHOWN && (
+                  <p className="mt-3 text-sm text-muted-foreground">
+                    These are the {SHOWN} oldest. See all{" "}
+                    <Link href="/inquiries" className={LINK}>
+                      course inquiries
+                    </Link>{" "}
+                    and{" "}
+                    <Link href="/transcripts" className={LINK}>
+                      transcript requests
+                    </Link>
+                    .
+                  </p>
+                )}
+              </>
             )}
           </Section>
         </>

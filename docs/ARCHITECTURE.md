@@ -206,7 +206,7 @@ Request → Security headers → CORS (allow-list) → Rate limiter → CSRF che
 | Threat | Control |
 |---|---|
 | SQL injection | ORM or bound parameters only. No string-built SQL, including vector queries. |
-| XSS | React escaping. Assistant markdown is rendered with a sanitizing renderer, no raw HTML. CSP header. |
+| XSS | React escaping. Assistant markdown is rendered with a sanitizing renderer, no raw HTML. CSP on the API and on pages (inline scripts allowed, which Next.js needs). |
 | CSRF | Double-submit token (D3) plus `SameSite=Lax`. |
 | Brute force | Rate limits: login 5/min/IP+email, register 3/min/IP, AI messages 20/min/user. Responses use a generic "invalid credentials" message. |
 | Malicious uploads | Extension allow-list, magic-byte sniff (`%PDF-`, UTF-8 text check), size cap (20 MB), page cap, PDF parsing in a separate process with a timeout, a memory cap, and no secrets in its environment, random storage keys, files never served inline from a user path. |
