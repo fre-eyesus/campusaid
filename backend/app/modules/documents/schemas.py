@@ -95,6 +95,17 @@ class ChunkOut(BaseModel):
     details: dict[str, Any]
 
 
+class LibraryDocument(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    title: str
+    description: str | None
+    category: DocumentCategory
+    academic_period: str | None
+    version: int
+
+
 class PassageOut(BaseModel):
     document_id: uuid.UUID
     document_title: str

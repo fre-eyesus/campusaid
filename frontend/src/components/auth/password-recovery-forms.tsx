@@ -102,6 +102,7 @@ export function ResetPasswordForm() {
     register,
     handleSubmit,
     setError,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<ResetPasswordValues>({ resolver: zodResolver(resetPasswordSchema) });
 
@@ -112,6 +113,7 @@ export function ResetPasswordForm() {
         ...values,
         token,
       });
+      reset();
       setDone(response.message);
     } catch (error) {
       setFormError(applyServerErrors(error, setError, ["new_password", "new_password_confirm"]));

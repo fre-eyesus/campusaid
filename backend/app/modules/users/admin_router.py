@@ -100,11 +100,20 @@ def delete_department(department_id: uuid.UUID, actor: AdminUser, db: DB, ip: Cl
 # ---- Activity log ----
 
 
+class AuditActor(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    full_name: str
+
+
 class AuditLogOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     user_id: uuid.UUID | None
+    # Null for system actions and failed sign-ins with an unknown email.
+    user: AuditActor | None
     action: str
     entity_type: str | None
     entity_id: str | None
