@@ -1,8 +1,12 @@
-"use client";
+import { Suspense } from "react";
 
-import { AppShell } from "@/components/layout/app-shell";
-import { RequireAuth } from "@/components/layout/require-auth";
+import { AppFrame } from "./app-frame";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
-  return <RequireAuth>{(user) => <AppShell user={user}>{children}</AppShell>}</RequireAuth>;
+  // Signed-in pages depend on the URL and the session, so they render in the browser.
+  return (
+    <Suspense>
+      <AppFrame>{children}</AppFrame>
+    </Suspense>
+  );
 }

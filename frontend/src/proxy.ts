@@ -6,7 +6,17 @@ import { NextResponse, type NextRequest } from "next/server";
  * permission on every request, so nothing here is a security boundary.
  */
 
-const APP_PREFIXES = ["/dashboard", "/staff", "/admin", "/profile"];
+const APP_PREFIXES = [
+  "/dashboard",
+  "/staff",
+  "/admin",
+  "/profile",
+  "/assistant",
+  "/inquiries",
+  "/transcripts",
+  "/documents",
+  "/notifications",
+];
 const GUEST_ONLY = ["/login", "/register"];
 
 type Role = "student" | "staff" | "admin";
@@ -52,6 +62,11 @@ export const config = {
     "/staff/:path*",
     "/admin/:path*",
     "/profile/:path*",
+    "/assistant/:path*",
+    "/inquiries/:path*",
+    "/transcripts/:path*",
+    "/documents/:path*",
+    "/notifications/:path*",
     "/login",
     "/register",
   ],

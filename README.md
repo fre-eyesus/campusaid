@@ -4,7 +4,7 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phases 1-6 complete (foundation, authentication and roles, core data and services, document processing, AI assistant, inquiry and transcript workflows). Most of the user interface is still to come. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-7 complete: the application is usable end to end. AI evaluation, the security report, and finalization remain. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
@@ -66,7 +66,7 @@ Students register themselves, but administrators can't. Create the first one fro
 docker compose exec backend python -m app.cli create-admin --email admin@example.edu --name "Ada Admin"
 ```
 
-Further staff and administrator accounts are then created from the admin API (`POST /api/v1/admin/users`).
+Further staff and administrator accounts are then created under **Users and staff**.
 
 ### Password-reset emails in development
 
@@ -85,13 +85,12 @@ The assistant and the document `worker` need a language model and an embedding m
 
 After switching embedding providers, reprocess existing documents; until then the assistant can't find them.
 
-### Try the assistant
+### Try it
 
-The chat and document screens arrive in Phase 7. Until then, use the API docs at http://localhost:8000/api/docs:
-
-1. As an administrator, `POST /admin/documents`. Fictional samples are in [backend/seed/documents](backend/seed/documents).
-2. When its status is `processed`, approve it with `PATCH /admin/documents/{id}/approval`.
-3. As any user, `POST /conversations`, then ask with `POST /conversations/{id}/messages`.
+1. Sign in as an administrator, add a department, and upload a document under **Manage documents**. Fictional samples are in [backend/seed/documents](backend/seed/documents).
+2. When it has been processed, check the extracted text and approve it.
+3. Register a student account in another browser and ask the **AI assistant** about it, or submit a request.
+4. Create a staff account under **Users and staff** to handle the request.
 
 ## Local Development (without Docker for the apps)
 

@@ -115,7 +115,7 @@ campusaid/
 │   │   └── (admin)/admin/...
 │   ├── src/components/           # ui/ (shadcn), layout/, chat/, requests/, docs/
 │   ├── src/lib/                  # api client, auth, query keys, zod schemas
-│   ├── src/middleware.ts         # route guard (UX only; backend enforces)
+│   ├── src/proxy.ts              # route guard (UX only; backend enforces)
 │   └── e2e/                      # Playwright journeys
 ├── docs/
 │   ├── ARCHITECTURE.md           # this file
@@ -331,8 +331,9 @@ A student replying while the request is `waiting_for_student` automatically move
 
 - **Stack:** Next.js App Router with TypeScript, Tailwind, shadcn/ui, TanStack Query (server state), React Hook Form with Zod (forms, with schemas that mirror the backend).
 - **API client:** `lib/api.ts` is a typed `fetch` wrapper (`credentials: 'include'`). It adds `X-CSRF-Token`, handles 401 with a single refresh attempt and retry, and normalizes the error envelope.
-- **Route guards:** `middleware.ts` redirects by role for UX only. The backend is authoritative.
-- **Layout:** route groups per role, each with its own shell (sidebar on desktop, sheet drawer on mobile).
+- **Route guards:** `proxy.ts` (session present) and `RequireAuth` (role) redirect for UX only. The backend is authoritative.
+- **Layout:** one signed-in shell whose navigation depends on the role (sidebar on desktop, drawer on mobile). Request pages have the same address for every role and show a view per role.
+- **Kept-alive pages:** Next.js Cache Components keep recent pages mounted, so forms are reset after submission (`useFresh`) and signing out reloads the app.
 - **Chat UI:** conversation sidebar, message list, assistant bubble with inline `[S1]` chips, a citation panel (sheet) showing title, page, section, and excerpt, a distinct refusal style, a conflict banner, and loading, empty, and error states.
 - **Design tokens:** one academic palette (deep navy primary, neutral greys, semantic status colours). Status badges always carry text and an icon, never colour alone. The design follows the PRD's no-clutter guidance.
 
