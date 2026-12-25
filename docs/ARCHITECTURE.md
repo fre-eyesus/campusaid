@@ -161,10 +161,10 @@ erDiagram
 |---|---|
 | `users` | `role` enum(`student`,`staff`,`admin`). Adds `can_manage_documents bool` (staff document permission, PRD §3.2) and `last_login_at`. Unique `email` (citext) and partial unique index on `student_id`. |
 | `departments` | As PRD. |
-| `conversations`, `messages` | `messages.role` enum(`user`,`assistant`). Adds `is_refusal bool` and `retrieval_meta jsonb` (scores and chunk IDs, exposed only to admins). |
-| `message_citations` | Adds `label` (`S1`…) and `section_title`. FK to `document_chunks` uses `ON DELETE SET NULL`, and the excerpt is copied, so history survives reprocessing. |
-| `documents` | Adds `content_sha256` (duplicate detection), `mime_type`, `size_bytes`, `page_count`, `academic_period`, `supersedes_id` (self-FK), `is_current_version`, `processing_error`. `approval_status` enum(`pending`,`approved`,`rejected`). `processing_status` enum(`uploaded`,`queued`,`processing`,`processed`,`failed`). |
-| `document_chunks` | `embedding vector(1536)` with HNSW index (`vector_cosine_ops`). `token_count`. Unique (`document_id`,`chunk_index`). |
+| `conversations`, `messages` | `messages.role` enum(`user`,`assistant`). Adds `is_refusal bool`, `conflict bool`, and `retrieval_meta jsonb` (scores and chunk IDs, exposed only to admins). |
+| `message_citations` | Adds `label` (`S1`…) and `section_title`. FKs to `documents` and `document_chunks` use `ON DELETE SET NULL`, and the title and excerpt are copied, so history survives reprocessing and deletion. |
+| `documents` | Adds `content_sha256` (duplicate detection), `mime_type`, `size_bytes`, `page_count`, `academic_period`, `series_id` (shared by all versions), `supersedes_id` (self-FK), `is_current_version` (at most one per series), `processing_error`. `approval_status` enum(`pending`,`approved`,`rejected`). `processing_status` enum(`queued`,`processing`,`processed`,`failed`). |
+| `document_chunks` | `embedding vector(1536)` with HNSW index (`vector_cosine_ops`). `token_count`, `embedding_model`. Unique (`document_id`,`chunk_index`). |
 | `course_inquiries` | Adds `attachment_storage_key` (optional) and `idempotency_key` (prevents duplicate submits). |
 | `transcript_requests` | Adds a snapshot of `full_name`, `department`, `program`, `year_of_study`, `student_number`, and `request_type_id` → ★`transcript_request_types` (admin-configurable, PRD §4.5). |
 | `request_responses` | `request_type` enum(`inquiry`,`transcript`). `is_internal` notes are never serialized to students. |
@@ -173,7 +173,7 @@ erDiagram
 | `audit_logs` | Append-only. A trigger rejects UPDATE and DELETE on this table. |
 | ★`refresh_tokens` | Stores a hashed token with `family_id` for rotation and reuse detection, plus `revoked_at` and `rotated_at` (only replaying a rotated token counts as theft). |
 | ★`password_reset_tokens` | Hashed token, 30-minute expiry, single use. |
-| ★`ingestion_jobs` | `status`, `attempts`, `last_error`, `locked_at`. |
+| ★`ingestion_jobs` | `status`, `attempts`, `last_error`, `run_after`, `locked_at`. A job whose worker died is taken over after a lease expires; `attempts` then invalidates the old worker's late result. |
 
 **Retrieval eligibility** is one SQL predicate used everywhere:
 `approval_status = 'approved' AND processing_status = 'processed' AND is_active AND is_current_version`.
@@ -209,7 +209,7 @@ Request → Security headers → CORS (allow-list) → Rate limiter → CSRF che
 | XSS | React escaping. Assistant markdown is rendered with a sanitizing renderer, no raw HTML. CSP header. |
 | CSRF | Double-submit token (D3) plus `SameSite=Lax`. |
 | Brute force | Rate limits: login 5/min/IP+email, register 3/min/IP, AI messages 20/min/user. Responses use a generic "invalid credentials" message. |
-| Malicious uploads | Extension allow-list, magic-byte sniff (`%PDF-`, UTF-8 text check), size cap (20 MB), page cap, pypdf parse in the worker under a timeout, random storage keys, files never served inline from a user path. |
+| Malicious uploads | Extension allow-list, magic-byte sniff (`%PDF-`, UTF-8 text check), size cap (20 MB), page cap, PDF parsing in a separate process with a timeout, a memory cap, and no secrets in its environment, random storage keys, files never served inline from a user path. |
 | Secrets | Env-only via `pydantic-settings`. Nothing secret goes in `NEXT_PUBLIC_*`. `.env` is git-ignored. |
 | Sensitive logging | Structured logs redact `password`, `token`, request bodies, and prompt contents. |
 | Privacy in prompts | Only the question, prior turns, and document chunks go to the LLM. No name, email, or student ID. |
@@ -238,6 +238,7 @@ flowchart LR
 
 - The **token counter** is `tiktoken` (`cl100k_base`). `CHUNK_SIZE_TOKENS`, `CHUNK_OVERLAP_TOKENS`, and `EMBEDDING_DIM` come from env.
 - The **chunker** packs paragraphs up to the size limit. A paragraph longer than the limit is split on sentences. It never crosses a detected section boundary unless the section is tiny. Each chunk keeps its `page_number` (first page) and `section_title`.
+- **Section labels:** sections stand alone unless they are tiny, so a citation names the section the text came from.
 - **Reprocessing** deletes and re-inserts chunks in a single transaction, so retrieval never sees a half-indexed document.
 - **Versioning:** uploading with `supersedes_id` creates version n+1. When it is approved and processed, the old version's `is_current_version` is flipped to false in the same transaction.
 
@@ -264,11 +265,12 @@ flowchart LR
   2. a generation gate: the model must return `answerable: true` **and** cite at least one valid `S#` that was actually supplied.
 
   Either gate failing produces the standard refusal text with a next-step suggestion.
-- **Prompt-injection resistance:** the system prompt sits in the system role. Chunks go in the user turn inside delimited `<source>` blocks, with an explicit instruction that source text is data. Any delimiter look-alikes inside chunk text are escaped. The output is a strict JSON schema, so an injected "ignore previous instructions" can't change what the response contains.
+- **Prompt-injection resistance:** the system prompt sits in the system role. Chunks go in the user turn inside delimited `<source>` blocks, with an explicit instruction that source text is data. Any tag look-alikes inside chunk text are escaped. The output is a strict JSON schema, so an injected "ignore previous instructions" can't change what the response contains.
 - **Citations (D8):** `used_sources` is intersected with the supplied set. Unknown labels are dropped and logged as a citation-validation failure. Each citation is built from the DB row: title, page, section, excerpt.
 - **Conflicts (PRD §5.9):** the prompt requires an explicit `conflict` flag when sources disagree. Retrieval prefers `is_current_version`. If the flag is set, the UI shows both sources plus a "confirm with department" notice.
-- **Failures (PRD §5.10):** provider calls have timeouts (embed 10 s, LLM 30 s) and 2 retries with backoff. If they fail, the API returns `503 AI_UNAVAILABLE` with a friendly message, never a fabricated answer. The user message is still saved.
-- **Response shape:** `{ message_id, answer, is_refusal, conflict, citations[], created_at, retrieval_meta? }`. `retrieval_meta` is included only for admins.
+- **Privacy:** email addresses and the student's own name and ID are removed from everything sent to a provider.
+- **Failures (PRD §5.10):** provider calls have timeouts (embed 10 s, LLM 25 s) and 2 retries, all within a 55 s budget per question. If they fail, the API returns `503 AI_UNAVAILABLE` with a friendly message, never a fabricated answer. The user message is still saved.
+- **Response shape:** `{ conversation, question, answer }`, where `answer` is a message: `{ id, content, is_refusal, conflict, citations[], created_at, retrieval_meta }`. `retrieval_meta` is null except for admins.
 
 ### 5.3 Configuration
 
@@ -363,7 +365,7 @@ A student replying while the request is `waiting_for_student` automatically move
 
 - `db`: `pgvector/pgvector:pg16`
 - `backend`: uvicorn, runs `alembic upgrade head` on start
-- `worker`
+- `worker`: ingestion worker (same image as `backend`)
 - `frontend`: Next standalone build (not published directly)
 - `gateway`: nginx on `localhost:3000`, routing `/api/` to `backend` and everything else to `frontend`, and setting `X-Forwarded-For` to the real client address
 

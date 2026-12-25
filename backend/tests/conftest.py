@@ -11,6 +11,10 @@ import os
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://campusaid:campusaid@localhost:5433/campusaid_test"
 )
+# Parallel runs (pytest -n) give every worker process its own database, created on demand.
+BASE_DATABASE_URL = TEST_DATABASE_URL
+if _worker := os.environ.get("PYTEST_XDIST_WORKER"):
+    TEST_DATABASE_URL = f"{BASE_DATABASE_URL}_{_worker}"
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-long-enough-0123456789")
 os.environ["ENVIRONMENT"] = "test"
@@ -24,7 +28,7 @@ import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy import create_engine, make_url, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -40,10 +44,17 @@ def alembic_config() -> Config:
 
 @pytest.fixture(scope="session")
 def database_available() -> None:
-    engine = create_engine(TEST_DATABASE_URL, connect_args={"connect_timeout": 3})
+    engine = create_engine(
+        BASE_DATABASE_URL, connect_args={"connect_timeout": 3}, isolation_level="AUTOCOMMIT"
+    )
     try:
         with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
+            name = make_url(TEST_DATABASE_URL).database
+            exists = conn.scalar(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"), {"name": name}
+            )
+            if not exists:
+                conn.execute(text(f'CREATE DATABASE "{name}"'))
     except OperationalError:
         pytest.skip(f"Test database unreachable at {TEST_DATABASE_URL.split('@')[-1]}")
     finally:
@@ -89,10 +100,13 @@ def db(migrated_db: None) -> Iterator[Session]:
 
 
 @pytest.fixture
-def app(db: Session) -> Any:
+def app(db: Session, tmp_path: Path) -> Any:
     from app.main import create_app
+    from app.storage.backends import LocalStorage
 
-    return create_app()
+    application = create_app()
+    application.state.storage = LocalStorage(tmp_path / "storage")
+    return application
 
 
 class Factory:
@@ -201,6 +215,53 @@ class Factory:
         self.db.add(item)
         self.db.commit()
         return item
+
+    def document(self, title: str, *chunks: str, **fields: Any) -> Any:
+        """An approved, processed, retrievable document, one passage per chunk."""
+        from app.modules.documents.models import (
+            ApprovalStatus,
+            Document,
+            DocumentCategory,
+            DocumentChunk,
+            ProcessingStatus,
+        )
+        from app.providers.embeddings import FakeEmbeddingProvider
+
+        n = self._next()
+        provider = FakeEmbeddingProvider(1536)
+        values: dict[str, Any] = {
+            "title": title,
+            "category": DocumentCategory.OTHER,
+            "original_filename": f"doc{n}.txt",
+            "storage_key": f"documents/test-{n}.txt",
+            "mime_type": "text/plain",
+            "size_bytes": 1,
+            "content_sha256": f"{n:064d}",
+            "approval_status": ApprovalStatus.APPROVED,
+            "processing_status": ProcessingStatus.PROCESSED,
+        } | fields
+        if "uploaded_by" not in values:
+            values["uploaded_by"] = self.user("admin").id
+        document = Document(**values)
+        self.db.add(document)
+        self.db.flush()
+        for index, (content, vector) in enumerate(
+            zip(chunks, provider.embed(list(chunks)), strict=True)
+        ):
+            self.db.add(
+                DocumentChunk(
+                    document_id=document.id,
+                    chunk_index=index,
+                    content=content,
+                    page_number=index + 1,
+                    section_title=f"Section {index + 1}",
+                    token_count=10,
+                    embedding=vector,
+                    embedding_model=provider.model,
+                )
+            )
+        self.db.commit()
+        return document
 
 
 @pytest.fixture

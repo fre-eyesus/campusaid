@@ -17,7 +17,8 @@ node_modules/
 out/
 
 # Storage & artifacts
-storage/
+/storage/
+/backend/storage/
 *.log
 .DS_Store
 coverage/
