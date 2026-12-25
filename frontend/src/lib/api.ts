@@ -121,6 +121,27 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return payload as T;
 }
 
+/** Save a protected file. Fetched rather than linked, so an expired session is refreshed. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const request = () => fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+  let response: Response;
+  try {
+    response = await request();
+    if (response.status === 401 && (await refreshSession())) response = await request();
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", NETWORK_ERROR_MESSAGE);
+  }
+  if (!response.ok) {
+    throw new ApiError(response.status, "DOWNLOAD_FAILED", "The file couldn't be downloaded.");
+  }
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Field-level messages from a backend validation (422) or conflict (409) error. */
 export function fieldErrors(error: unknown): Record<string, string> {
   if (!(error instanceof ApiError) || typeof error.details !== "object" || error.details === null) {

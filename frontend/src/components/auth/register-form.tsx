@@ -25,6 +25,7 @@ export function RegisterForm() {
     register,
     handleSubmit,
     setError,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<RegisterValues>({ resolver: zodResolver(registerSchema) });
 
@@ -33,6 +34,8 @@ export function RegisterForm() {
     try {
       const session = await api.post<SessionResponse>("/auth/register", values);
       setSession(session);
+      // The page is kept alive in the background, so don't leave a password in it.
+      reset();
       router.replace(homePathFor(session.user.role));
     } catch (error) {
       setFormError(applyServerErrors(error, setError, FIELDS));

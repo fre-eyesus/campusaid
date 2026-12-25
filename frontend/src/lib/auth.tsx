@@ -1,7 +1,6 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 
 import { api, ApiError } from "@/lib/api";
 import type { SessionResponse, User } from "@/lib/types";
@@ -33,14 +32,13 @@ export function useSetSession() {
 
 export function useLogout() {
   const queryClient = useQueryClient();
-  const router = useRouter();
   return useMutation({
     mutationFn: () => api.post<void>("/auth/logout"),
     onSettled: () => {
-      // Clear everything cached for this user, even if the server call failed.
+      // A full page load, so no page, form, or cached data of this user stays in memory.
       queryClient.clear();
-      queryClient.setQueryData(ME_QUERY_KEY, null);
-      router.replace("/login");
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/login");
     },
   });
 }

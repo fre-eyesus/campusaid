@@ -20,7 +20,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
-    docs_enabled = settings.expose_docs
+    docs_enabled = settings.docs_enabled
     app = FastAPI(
         title=f"{settings.app_name} API",
         version=__version__,

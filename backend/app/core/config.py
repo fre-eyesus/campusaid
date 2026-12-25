@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     app_name: str = "CampusAid"
     environment: Literal["development", "test", "production"] = "development"
     log_level: str = "INFO"
-    expose_docs: bool = True
+    # API documentation; by default on, except in production.
+    expose_docs: bool | None = None
 
     # Security
     secret_key: str = Field(min_length=32)
@@ -43,6 +44,7 @@ class Settings(BaseSettings):
     rate_limit_register_per_minute: int = 5
     rate_limit_password_reset_per_minute: int = 5
     rate_limit_ai_per_minute: int = 20
+    rate_limit_requests_per_minute: int = 20
 
     # Email (password recovery). "console" writes emails to the backend log (development only).
     email_backend: Literal["console", "smtp"] = "console"
@@ -98,6 +100,9 @@ class Settings(BaseSettings):
     # A job still marked running after this long belongs to a crashed worker.
     worker_lease_seconds: int = Field(default=900, ge=60)
 
+    # Files attached to inquiries
+    max_attachment_mb: int = Field(default=5, ge=1, le=20)
+
     # Storage
     storage_provider: Literal["local", "s3"] = "local"
     storage_path: str = "./storage"
@@ -120,6 +125,10 @@ class Settings(BaseSettings):
         return self.environment == "production"
 
     @property
+    def docs_enabled(self) -> bool:
+        return not self.is_production if self.expose_docs is None else self.expose_docs
+
+    @property
     def secure_cookies(self) -> bool:
         return self.is_production if self.cookie_secure is None else self.cookie_secure
 
@@ -138,6 +147,8 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_production_safety(self) -> "Settings":
         if self.is_production:
+            if "change-me" in self.secret_key:
+                raise ValueError("SECRET_KEY is still the example value. Generate a new one.")
             if self.email_backend == "console":
                 raise ValueError("EMAIL_BACKEND=console is not allowed in production.")
             if not self.secure_cookies:

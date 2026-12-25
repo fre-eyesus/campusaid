@@ -12,6 +12,9 @@ from fastapi import Request, status
 
 from app.core.errors import AppError
 
+# Longer than every window in use, so cleaning up never forgives an attempt.
+CLEANUP_SECONDS = 300.0
+
 
 class RateLimitedError(AppError):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
@@ -23,6 +26,7 @@ class RateLimiter:
         self.enabled = enabled
         self._hits: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._next_cleanup = 0.0
 
     def hit(self, key: str, *, limit: int, window_seconds: float = 60.0) -> None:
         """Record one attempt for `key`; raise RateLimitedError when over `limit`."""
@@ -30,6 +34,7 @@ class RateLimiter:
             return
         now = time.monotonic()
         with self._lock:
+            self._forget_idle(now)
             hits = self._hits[key]
             while hits and hits[0] <= now - window_seconds:
                 hits.popleft()
@@ -40,6 +45,15 @@ class RateLimiter:
                     details={"retry_after_seconds": retry_after},
                 )
             hits.append(now)
+
+    def _forget_idle(self, now: float) -> None:
+        """Drop keys without recent attempts. Otherwise, anyone could fill the memory by
+        trying to sign in with endless made-up email addresses."""
+        if now < self._next_cleanup:
+            return
+        self._next_cleanup = now + CLEANUP_SECONDS
+        for key in [k for k, hits in self._hits.items() if hits[-1] <= now - CLEANUP_SECONDS]:
+            del self._hits[key]
 
     def reset(self) -> None:
         with self._lock:

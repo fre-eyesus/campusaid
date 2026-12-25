@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Request, Response, status
 
 from app.api.deps import DB, AppSettings, ClientIP, CurrentUser, Limiter, Mailer
 from app.core.cookies import (
@@ -7,6 +7,7 @@ from app.core.cookies import (
     clear_session_cookies,
     set_session_cookies,
 )
+from app.core.email import send_safely
 from app.core.security import InvalidTokenError, decode_access_token
 from app.modules.auth import service
 from app.modules.auth.schemas import (
@@ -100,6 +101,7 @@ def logout(request: Request, db: DB, settings: AppSettings, ip: ClientIP) -> Res
 )
 def forgot_password(
     body: ForgotPasswordRequest,
+    tasks: BackgroundTasks,
     db: DB,
     settings: AppSettings,
     limiter: Limiter,
@@ -109,7 +111,11 @@ def forgot_password(
     limit = settings.rate_limit_password_reset_per_minute
     limiter.hit(f"forgot:ip:{ip}", limit=limit * 2)
     limiter.hit(f"forgot:email:{body.email}", limit=limit)
-    service.request_password_reset(db, email=body.email, settings=settings, sender=mailer, ip=ip)
+    email = service.request_password_reset(db, email=body.email, settings=settings, ip=ip)
+    if email is not None:
+        # Sent after the response: a slow mail server would otherwise reveal which addresses
+        # have an account.
+        tasks.add_task(send_safely, mailer, email)
     return MessageResponse(
         message="If an account exists for that email, we've sent a link to reset the password."
     )

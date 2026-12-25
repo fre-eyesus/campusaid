@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
@@ -14,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, NotFoundError, ServiceUnavailableError
+from app.core.files import safe_filename
 from app.modules.audit.service import AuditAction, record
 from app.modules.documents.models import (
     ApprovalStatus,
@@ -69,12 +69,12 @@ def get_document(db: Session, document_id: uuid.UUID, *, lock: bool = False) -> 
 
 def list_query(
     *,
-    q: str | None,
-    category: DocumentCategory | None,
-    processing_status: ProcessingStatus | None,
-    approval_status: ApprovalStatus | None,
-    is_active: bool | None,
-    current_only: bool,
+    q: str | None = None,
+    category: DocumentCategory | None = None,
+    processing_status: ProcessingStatus | None = None,
+    approval_status: ApprovalStatus | None = None,
+    is_active: bool | None = None,
+    current_only: bool = False,
 ) -> Select[Document]:
     query = select(Document).order_by(Document.created_at.desc(), Document.id)
     if q and q.strip():
@@ -99,15 +99,6 @@ def list_query(
     return query
 
 
-def _safe_filename(name: str) -> str:
-    base = PurePosixPath(name.replace("\\", "/")).name
-    base = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
-    if len(base) > 255:
-        suffix = PurePosixPath(base).suffix[:10]
-        base = base[: 255 - len(suffix)] + suffix
-    return base
-
-
 def enqueue(db: Session, document: Document) -> None:
     document.processing_status = ProcessingStatus.QUEUED
     document.processing_error = None
@@ -126,7 +117,7 @@ def upload_document(
     storage: StorageBackend,
     ip: str,
 ) -> Document:
-    filename = _safe_filename(filename)
+    filename = safe_filename(filename)
     digest = hashlib.sha256(data).hexdigest()
     try:
         mime = detect_type(filename, data)

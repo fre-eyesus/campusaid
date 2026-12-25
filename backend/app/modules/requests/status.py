@@ -31,7 +31,7 @@ TRANSCRIPT_TRANSITIONS: dict[TranscriptStatus, frozenset[TranscriptStatus]] = {
 STATUS_LABELS: dict[str, str] = {
     "submitted": "Submitted",
     "under_review": "Under review",
-    "waiting_for_student": "Waiting for you",
+    "waiting_for_student": "Waiting for student",
     "resolved": "Resolved",
     "rejected": "Rejected",
     "approved": "Approved",
