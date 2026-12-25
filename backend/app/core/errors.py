@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger("campusaid.errors")
@@ -99,6 +100,15 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             content=error_body("VALIDATION_ERROR", "Some fields are invalid.", {"fields": fields}),
+        )
+
+    @app.exception_handler(DataError)
+    async def _data_error(_: Request, exc: DataError) -> JSONResponse:
+        # Text PostgreSQL can't store, such as NUL characters. Bad input, not a server fault.
+        logger.warning("Database rejected a value", extra={"error": type(exc.orig).__name__})
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content=error_body("VALIDATION_ERROR", "Some text contains unsupported characters."),
         )
 
     @app.exception_handler(StarletteHTTPException)

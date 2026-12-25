@@ -4,7 +4,7 @@ An intelligent university information retrieval and student service management s
 
 CampusAid lets students ask questions about university regulations in natural language and get answers grounded in approved documents, with verifiable citations. It also lets them submit and track course-registration inquiries and transcript requests. Staff and administrators manage requests, documents, and users.
 
-> **Status:** Phases 1-5 complete (foundation, authentication and roles, core data and services, document processing, AI assistant). See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
+> **Status:** Phases 1-6 complete (foundation, authentication and roles, core data and services, document processing, AI assistant, inquiry and transcript workflows). Most of the user interface is still to come. See [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md) for progress.
 
 ## Documents
 
@@ -131,6 +131,7 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `BACKEND_URL` | Backend address for the Next.js dev proxy (needed at build time) |
 | `NEXT_PUBLIC_API_URL` | API base path used by the browser (default `/api/v1`) |
 | `LLM_*`, `OPENAI_API_KEY`, `EMBEDDING_*` | AI provider settings |
+| `RATE_LIMIT_REQUESTS_PER_MINUTE`, `MAX_ATTACHMENT_MB` | Limits for inquiries and transcript requests |
 | `RAG_*`, `RATE_LIMIT_AI_PER_MINUTE` | Answering limits and evidence threshold |
 | `CHUNK_*`, `MAX_UPLOAD_MB`, `MAX_PDF_PAGES` | Document processing limits |
 | `STORAGE_PROVIDER`, `STORAGE_PATH`, `S3_*` | Document storage |

@@ -2,7 +2,6 @@
 
 import uuid
 from typing import Annotated
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from fastapi.exceptions import RequestValidationError
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import DB, AppSettings, ClientIP, CurrentUser, DocumentManager, Storage
 from app.core.errors import AppError, NotFoundError, ServiceUnavailableError
+from app.core.files import download
 from app.core.pagination import Page, PageParams, page_params, paginate
 from app.modules.documents import service
 from app.modules.documents.models import (
@@ -30,6 +30,7 @@ from app.modules.documents.schemas import (
     DocumentFields,
     DocumentOut,
     DocumentUpdate,
+    LibraryDocument,
     PassageOut,
 )
 from app.storage.backends import StorageError
@@ -168,16 +169,7 @@ def download_file(document_id: uuid.UUID, _: DocumentManager, db: DB, storage: S
         data = storage.read(document.storage_key)
     except StorageError as exc:
         raise ServiceUnavailableError("The original file isn't available right now.") from exc
-    # Always a download, never rendered inline on our origin.
-    return Response(
-        data,
-        media_type="application/octet-stream",
-        headers={
-            "Content-Disposition": (
-                f"attachment; filename*=UTF-8''{quote(document.original_filename, safe='')}"
-            )
-        },
-    )
+    return download(data, document.original_filename)
 
 
 @router.patch("/{document_id}", response_model=DocumentOut)
@@ -216,6 +208,25 @@ def delete_document(
 ) -> Response:
     service.delete_document(db, actor, document_id, storage=storage, ip=ip)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@public_router.get("", response_model=Page[LibraryDocument])
+def list_library(
+    _: CurrentUser,
+    db: DB,
+    pagination: Pagination,
+    q: Annotated[str | None, Query(max_length=100)] = None,
+    category: DocumentCategory | None = None,
+) -> Page[LibraryDocument]:
+    """Official documents currently in force, for every signed-in user."""
+    query = service.list_query(q=q, category=category).where(retrievable())
+    items, total = paginate(db, query, pagination)
+    return Page(
+        items=[LibraryDocument.model_validate(d) for d in items],
+        page=pagination.page,
+        page_size=pagination.page_size,
+        total=total,
+    )
 
 
 @public_router.get("/{document_id}/chunks/{chunk_id}", response_model=PassageOut)

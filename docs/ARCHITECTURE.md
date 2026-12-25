@@ -165,9 +165,9 @@ erDiagram
 | `message_citations` | Adds `label` (`S1`…) and `section_title`. FKs to `documents` and `document_chunks` use `ON DELETE SET NULL`, and the title and excerpt are copied, so history survives reprocessing and deletion. |
 | `documents` | Adds `content_sha256` (duplicate detection), `mime_type`, `size_bytes`, `page_count`, `academic_period`, `series_id` (shared by all versions), `supersedes_id` (self-FK), `is_current_version` (at most one per series), `processing_error`. `approval_status` enum(`pending`,`approved`,`rejected`). `processing_status` enum(`queued`,`processing`,`processed`,`failed`). |
 | `document_chunks` | `embedding vector(1536)` with HNSW index (`vector_cosine_ops`). `token_count`, `embedding_model`. Unique (`document_id`,`chunk_index`). |
-| `course_inquiries` | Adds `attachment_storage_key` (optional) and `idempotency_key` (prevents duplicate submits). |
+| `course_inquiries` | Adds `attachment_storage_key`, `attachment_filename`, `attachment_size_bytes` (optional) and `idempotency_key` (prevents duplicate submits). |
 | `transcript_requests` | Adds a snapshot of `full_name`, `department`, `program`, `year_of_study`, `student_number`, and `request_type_id` → ★`transcript_request_types` (admin-configurable, PRD §4.5). |
-| `request_responses` | `request_type` enum(`inquiry`,`transcript`). `is_internal` notes are never serialized to students. |
+| `request_responses` | `request_type` enum(`inquiry`,`transcript`). `is_internal` notes are never serialized to students. Staff replies can link documents through ★`request_response_documents`. |
 | `request_status_history` | Written in the same transaction as every status change. |
 | `notifications` | Indexed on (`user_id`,`is_read`,`created_at`). |
 | `audit_logs` | Append-only. A trigger rejects UPDATE and DELETE on this table. |
@@ -321,7 +321,9 @@ Every transition runs one transaction that does three things:
 2. inserts `request_status_history`;
 3. inserts notifications and the audit log entry.
 
-A student replying while the request is `waiting_for_student` automatically moves it to `under_review` and notifies the assigned staff member. Admins assign requests to staff. Unassigned requests are visible to staff in the matching department.
+Rejecting a request or asking the student for information requires a note, which the student sees. Closed requests accept internal notes only.
+
+A student replying while the request is `waiting_for_student` automatically moves it to `under_review` and notifies the assigned staff member. Admins assign requests to staff. Unassigned requests are visible to staff in the matching department. New requests and student replies notify the assignee, else the department's staff, else administrators. When a staff member is deactivated or promoted, their open requests return to the department's list.
 
 ---
 
@@ -342,7 +344,7 @@ A student replying while the request is `waiting_for_student` automatically move
 - Lists use `?page=&page_size=` (max 100) and return `{ items, page, page_size, total }`.
 - Errors always use `{ "error": { "code": "STRING_CODE", "message": "human text", "details": {...}? } }`.
 - Write endpoints for requests accept an `Idempotency-Key` header.
-- The endpoint list follows PRD §9 exactly. Additions are `/admin/departments`, `/admin/transcript-request-types`, `/admin/audit-logs`, `/admin/inquiries/{id}/assign`, `/admin/transcript-requests/{id}/assign`, and `/documents/{id}/chunks/{chunk_id}` (citation excerpt, any authenticated user, eligible documents only).
+- The endpoint list follows PRD §9 exactly. Additions are `/admin/departments`, `/admin/transcript-request-types`, `/admin/audit-logs`, `/admin/inquiries/{id}/assign`, `/admin/transcript-requests/{id}/assign`, `/inquiries/{id}/attachment`, `/documents` (official documents in force), and `/documents/{id}/chunks/{chunk_id}` (citation excerpt, any authenticated user, eligible documents only).
 
 ---
 
