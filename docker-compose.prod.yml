@@ -1,0 +1,41 @@
+# Production overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs DOMAIN, POSTGRES_PASSWORD, SECRET_KEY, OPENAI_API_KEY, and SMTP_* in .env.
+services:
+  db:
+    # Reachable only by the other services.
+    ports: !reset []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    restart: unless-stopped
+
+  backend:
+    ports: !reset []
+    environment: &production
+      ENVIRONMENT: production
+      EMAIL_BACKEND: smtp
+      FRONTEND_URL: https://${DOMAIN:?Set DOMAIN in .env}
+      CORS_ORIGINS: https://${DOMAIN}
+    restart: unless-stopped
+
+  worker:
+    environment:
+      <<: *production
+
+  frontend:
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2-alpine
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes: !override
+      - ./gateway/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    ports: !override
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    restart: unless-stopped
+
+volumes:
+  certificates:

@@ -62,5 +62,5 @@ plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*", "boto3.*", "botocore.*"]
+module = ["pgvector.*", "boto3.*", "botocore.*", "reportlab.*"]
 ignore_missing_imports = true

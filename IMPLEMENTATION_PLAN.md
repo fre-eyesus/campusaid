@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-5 complete. Phase 6 (student service workflows) is next.
+**Current status:** Phases 1-7 and 9 complete. Phase 8 still needs an API key to measure the assistant with a real AI model, and people to verify the expected answers and score the real ones.
 
 ---
 
@@ -113,59 +113,70 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 - [x] Rate limit on message endpoint; `retrieval_meta` returned to admins only
 - [x] Tests: refusal gates, citation validator (hallucinated label dropped), prompt-injection document, provider failure path, ownership
 
-## Phase 6 — Student Service Workflows
+## Phase 6 — Student Service Workflows ✅
 
-**Deliverable:** End-to-end inquiry and transcript request lifecycles with responses, history, and notifications.
+**Deliverable:** End-to-end inquiry and transcript request lifecycles with responses, history, and notifications. **Verified 2026-12-25** (API only; the screens are Phase 7).
 
-- [ ] Inquiries: submit (with optional attachment plus validation), `GET /inquiries/my`, staff list (filter by status, search by student ID or title), detail, update, respond (public or internal), status change
-- [ ] Transcripts: submit (snapshot fields, configurable type), `GET /transcript-requests/my`, staff list, detail, update, respond, status change, completion notes
-- [ ] Admin assignment endpoints and notifications to assigned staff
-- [ ] Student reply while in `waiting_for_student` moves the request back to `under_review`
-- [ ] Idempotency keys on submit
-- [ ] Internal notes never serialized to students (tested)
-- [ ] Notifications for every event in PRD FR-027
-- [ ] Tests: full lifecycle integration tests, IDOR tests (student A vs B, staff from another department)
+- [x] Inquiries: submit (with optional attachment plus validation), `GET /inquiries/my`, staff list (filter by status, search by student ID or title), detail, update, respond (public or internal), status change
+- [x] Transcripts: submit (snapshot fields, configurable type), `GET /transcript-requests/my`, staff list, detail, update, respond, status change, completion notes
+- [x] Admin assignment endpoints and notifications to assigned staff
+- [x] Student reply while in `waiting_for_student` moves the request back to `under_review`
+- [x] Idempotency keys on submit
+- [x] Internal notes never serialized to students (tested)
+- [x] Notifications for every event in PRD FR-027
+- [x] Tests: full lifecycle integration tests, IDOR tests (student A vs B, staff from another department)
+- [x] Staff can link official documents to a reply (PRD §2.1 C); `GET /documents` lists the documents in force for every signed-in user
+- [x] Open requests return to the department's shared list when their staff member is deactivated or promoted
+- [x] Administrators are notified about changes to administrator access and when the AI assistant is down (once until read)
 
-## Phase 7 — Frontend Dashboards and UI
+## Phase 7 — Frontend Dashboards and UI ✅
 
-**Deliverable:** A complete, responsive UI for all three roles with no dead buttons.
+**Deliverable:** A complete, responsive UI for all three roles with no dead buttons. **Verified 2026-12-25.**
 
-- [ ] App shells per role (sidebar on desktop, drawer on mobile), notification bell
-- [ ] Landing page (features, assistant explainer, services, CTA, footer)
-- [ ] Student dashboard (welcome, shortcuts, recent requests, notification summary)
-- [ ] AI assistant page: conversation list, new/delete, message list, citation chips and panel, refusal and conflict styling, loading, empty, and error states
-- [ ] Inquiry pages: submit, list, detail with status badge and timeline
-- [ ] Transcript pages: submit, list, detail with status badge and timeline
-- [ ] Notifications page, profile page
-- [ ] Staff dashboard: overview cards, assigned lists, filters, detail with response composer and status control
-- [ ] Admin dashboard: stats, users, staff, departments, documents (upload, list, detail, processing status), requests with assignment, activity logs, settings (request types, RAG parameters read-only)
-- [ ] Accessibility pass: labels, focus order, keyboard navigation, contrast, status not shown by colour alone
-- [ ] Responsive pass at 360, 768, 1024, and 1440 px with no horizontal overflow
-- [ ] Vitest component tests
+- [x] App shells per role (sidebar on desktop, drawer on mobile), notification bell
+- [x] Landing page (features, assistant explainer, services, CTA, footer)
+- [x] Student dashboard (welcome, shortcuts, recent requests, notification summary)
+- [x] AI assistant page: conversation list, new/delete, message list, citation chips and panel, refusal and conflict styling, loading, empty, and error states
+- [x] Inquiry pages: submit, list, detail with status badge and timeline
+- [x] Transcript pages: submit, list, detail with status badge and timeline
+- [x] Notifications page, profile page
+- [x] Staff dashboard: overview cards, assigned lists, filters, detail with response composer and status control
+- [x] Admin dashboard: stats, users, staff, departments, documents (upload, list, detail, processing status), requests with assignment, activity logs, settings (request types, RAG parameters read-only)
+- [x] Accessibility pass: labels, focus order, keyboard navigation, contrast, status not shown by colour alone
+- [x] Responsive pass at 360, 768, 1024, and 1440 px with no horizontal overflow
+- [x] Vitest component tests
+- [x] Dashboard endpoints (`/student/dashboard`, `/staff/dashboard`, `/admin/dashboard`), read-only `/admin/settings`, and names in the activity log
+- [x] Library of official documents in force, for every signed-in user
 
-## Phase 8 — Evaluation and Security
+## Phase 8 — Evaluation and Security (waiting for an API key)
 
-**Deliverable:** `docs/EVALUATION_REPORT.md` and `docs/SECURITY_REPORT.md` containing real measured numbers.
+**Deliverable:** `docs/EVALUATION_REPORT.md` and `docs/SECURITY_REPORT.md` containing real measured numbers. **The security report is complete. The evaluation is built and has offline baseline numbers only.**
 
-- [ ] Evaluation dataset (60 or more hand-verified cases across all 6 categories)
-- [ ] Eval runner: retrieval metrics, citation auto-checks, refusal metrics, JSON reports
-- [ ] Human review sheet for correctness and groundedness
-- [ ] Parameter sweep (chunk size × top-k × threshold), then pick the defaults
-- [ ] Security suite: role × endpoint access matrix, role escalation, IDOR, CSRF, rate limits, malicious uploads, SQLi/XSS payloads, prompt-injection documents, secret exposure checks
-- [ ] Fix findings and record mitigations
-- [ ] Write both reports, including known limitations
+- [x] Evaluation dataset: 79 cases across all 6 categories plus malicious input, with evidence quotes checked against the documents
+- [ ] **A person verifies the dataset's expected answers** (drafted by the coding agent)
+- [x] Eval runner: retrieval metrics, citation auto-checks, refusal metrics, JSON reports
+- [x] Human review sheet for correctness and groundedness, and its summary
+- [x] Parameter sweep (chunk size × top-k × threshold)
+- [ ] **Measure the real assistant** and pick the similarity threshold (needs `OPENAI_API_KEY`; one command, see the evaluation report)
+- [ ] **A person scores the real answers** in the review sheet
+- [x] Security suite: role × endpoint matrix for every endpoint, role escalation, IDOR, CSRF, rate limits, malicious uploads, SQLi/XSS payloads, prompt-injection documents, secret exposure checks
+- [ ] Prompt-injection resistance of a real model (part of the evaluation)
+- [x] Six findings fixed and recorded
+- [x] Both reports written, including known limitations
 
-## Phase 9 — Finalization
+## Phase 9 — Finalization ✅
 
-**Deliverable:** A deployment-ready app with a demo dataset.
+**Deliverable:** A deployment-ready app with a demo dataset. **Verified 2026-12-26.**
 
-- [ ] Seed script: 1 admin, 2 or more staff, several students, departments, sample inquiries and requests, sample documents (all marked fictional)
-- [ ] Playwright E2E for the student, staff, and admin journeys (PRD §11.7)
-- [ ] Performance check: API p95 under 500 ms (non-AI), AI under 10 s; pagination verified
-- [ ] Production Dockerfiles (multi-stage), compose prod profile, S3 storage verified
-- [ ] README completed (features, stack, architecture, env, Docker, testing, demo accounts)
-- [ ] Architecture diagrams finalized (system, ER, RAG, workflows, deployment)
-- [ ] Known limitations section
+- [x] Demo data (`python -m seed.demo`): 1 admin, 2 staff, 4 students, departments, 5 inquiries, 3 transcript requests, 5 document versions, all fictional
+- [x] Playwright E2E for the student, staff, and admin journeys (PRD §11.7), plus every page, accessibility, and sessions
+- [x] Performance check: API p95 under 500 ms with 40,000 requests in the database
+- [ ] AI answers under 10 s with a real provider (needs an API key; part of the evaluation)
+- [x] Production overlay with HTTPS, tested from a clean checkout; S3 storage verified against a local S3 server
+- [x] GitHub Actions for every pull request
+- [x] README completed (features, stack, architecture, env, Docker, testing, demo accounts, deployment)
+- [x] Architecture diagrams finalized (system, ER, RAG, workflows, deployment)
+- [x] Known limitations section
 
 ---
 
@@ -201,6 +212,22 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-25 | Emails and the student's own name and ID are removed from text sent to AI providers | PRD §10.3 |
 | 2026-12-25 | One 55-second budget covers every provider call for an answer | The user always gets the app's own error, not a gateway timeout |
 | 2026-12-25 | Contradicting documents are reported with both sources instead of refused | PRD §5.9; it conflicts with the last refusal case in §5.8, and showing both is more useful |
+| 2026-12-25 | Rejecting a request or asking for information requires a note, which the student sees | A bare "Rejected" or "Waiting" leaves the student stuck |
+| 2026-12-25 | A transcript request takes the student's name and ID from their account, not the form | Nobody can request a transcript in someone else's name |
+| 2026-12-25 | Students can edit a request only while it is `submitted`; afterwards they reply instead | Staff never work from text that changes under them |
+| 2026-12-25 | Closed requests accept internal notes only | A new problem gets a new request with its own history |
+| 2026-12-25 | New requests notify the assignee, else the department's staff, else administrators | A request always reaches someone |
+| 2026-12-25 | Student and staff responses use separate output models | Internal notes and assignment details can't leak through a forgotten filter |
+| 2026-12-25 | All roles share the same addresses for requests (`/inquiries/{id}`), with a view per role | Notification links work for everyone |
+| 2026-12-25 | List filters live in the URL | They survive reloads, links, and the back button |
+| 2026-12-25 | Forms start over after submission, and signing out does a full page load | Next.js keeps visited pages alive with their state: a reused form would be dropped as a duplicate, and a typed password stayed in the page |
+| 2026-12-25 | Answers are rendered as plain text with a small formatter, not as Markdown or HTML | Nothing in an answer can become markup |
+| 2026-12-25 | The endpoint access matrix is generated from the application's own route list | A new endpoint can't be forgotten: tests fail until its access is decided |
+| 2026-12-25 | Evaluation uses a separate `<database>_eval` database and refuses to clear any other | It empties the database it uses |
+| 2026-12-25 | Precision@5 is reported next to the best value the dataset allows | PRD §11.2 asks for 0.70, but most questions have one relevant passage, so 0.20 is the maximum for them |
+| 2026-12-26 | Browser tabs take turns renewing the session (Web Locks) | Every renewal replaces the token, so overlapping renewals signed the user out |
+| 2026-12-26 | Production uses Caddy as the gateway; development keeps nginx | Automatic HTTPS certificates without extra tools |
+| 2026-12-26 | End-to-end tests run in their own Docker project with in-memory data | They can't touch development data, and always start the same way |
 
 ## Known Bugs
 
@@ -264,3 +291,63 @@ _None yet._
 | Docker: no API key | `503 AI_UNAVAILABLE` |
 
 **Not yet tested:** a real language model. Answer quality, refusal rate, and the similarity threshold are measured and tuned in Phase 8.
+
+### Phase 6 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 350 passed |
+| Backend `ruff check`, `ruff format --check`, `mypy --strict app`, `alembic check` | Clean |
+| Docker: inquiry with attachment, submitted twice, through to resolved | One request; full history; internal note hidden from the student |
+| Docker: transcript request through to completed | Every step works; completion note shown to the student |
+| Docker: student and staff notifications | Sent as expected |
+
+### Phase 7 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 356 passed |
+| Frontend `vitest` | 33 passed |
+| Lint, formatting, and types (both), `next build` | Clean |
+| Every page × role at 360, 768, 1024, and 1440 px (148 checks) | No horizontal overflow, console errors, or failed requests |
+| axe-core accessibility scan (WCAG 2.1 AA) at 360 and 1440 px | No violations |
+| 19 scripted browser tasks as student (phone), staff, and administrator | All pass |
+
+An automated scan doesn't replace a check with a real screen reader, which hasn't been done.
+
+### Phase 8 (2026-12-25)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 402 passed |
+| Frontend `vitest` | 33 passed |
+| Lint, formatting, and types (both) | Clean |
+| `pip-audit`, `pnpm audit --prod` | No known vulnerabilities |
+| Secrets in the git history | None found |
+| Browser sweep and 19 scripted tasks with the content security policy | All pass |
+| Evaluation with the offline stand-in | Baseline only; see `docs/EVALUATION_REPORT.md` |
+
+### Phase 9 (2026-12-26)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 405 passed |
+| Frontend `vitest` | 35 passed |
+| End-to-end tests (`scripts/e2e.sh`) | 11 passed |
+| Production stack from a clean checkout | HTTPS redirect, secure cookies, no API docs, real client address logged, 27 MB upload refused, demo data and example key refused |
+| S3 storage over HTTP (moto server) | Save, read, delete, and missing file work |
+
+**Response times** with 10 users at once, 400 requests each, on a laptop. The database held 5,000 students, 40,000 requests, and 10,000 passages. PRD target: 500 ms.
+
+| Request | Median | 95th percentile |
+|---|---:|---:|
+| Student dashboard | 91 ms | 134 ms |
+| Staff dashboard | 87 ms | 134 ms |
+| Admin dashboard | 122 ms | 193 ms |
+| Staff inquiry list | 51 ms | 87 ms |
+| Search inquiries | 62 ms | 99 ms |
+| Inquiry detail | 47 ms | 90 ms |
+| Activity log | 103 ms | 400 ms |
+| Assistant, without the AI provider's own time | 175 ms | 217 ms |
+
+**Bugs found by the end-to-end tests and fixed:** a deactivated user was sent back and forth between two pages, and several open tabs could sign each other out.

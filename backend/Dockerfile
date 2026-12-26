@@ -22,6 +22,8 @@ RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" && chmod -
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+# Fictional sample documents and demo data for development.
+COPY seed ./seed
 
 RUN useradd --create-home --uid 10001 campusaid && mkdir -p /data/storage && chown campusaid /data/storage
 USER campusaid

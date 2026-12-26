@@ -64,3 +64,11 @@ def build_email_sender(settings: Settings) -> EmailSender:
     if settings.email_backend == "smtp":
         return SMTPEmailSender(settings)
     return ConsoleEmailSender()
+
+
+def send_safely(sender: EmailSender, email: Email) -> None:
+    """For background use, where nobody is waiting for an error."""
+    try:
+        sender.send(email)
+    except Exception:
+        logger.exception("An email could not be sent", extra={"subject": email.subject})

@@ -10,7 +10,9 @@ from app.core.errors import AppError, ConflictError, NotFoundError
 from app.core.security import hash_password, verify_password
 from app.modules.audit.service import AuditAction, record
 from app.modules.auth.service import revoke_all_sessions
+from app.modules.notifications.service import active_admin_ids, notify
 from app.modules.requests.models import CourseInquiry, TranscriptRequest
+from app.modules.requests.service import release_assignments
 from app.modules.users.models import Department, User, UserRole
 from app.modules.users.schemas import (
     AdminUserCreate,
@@ -101,6 +103,12 @@ def change_password(db: Session, user: User, data: PasswordChange, *, ip: str) -
 # ---- Administration ----
 
 
+def _alert_admins(db: Session, actor: User, title: str, message: str) -> None:
+    """Changes to who holds administrator access are announced to the other administrators."""
+    for admin_id in active_admin_ids(db, exclude=actor.id):
+        notify(db, user_id=admin_id, title=title, message=message, type="admin.access_changed")
+
+
 def list_users_query(
     *, q: str | None, role: UserRole | None, is_active: bool | None, department_id: uuid.UUID | None
 ) -> Select[User]:
@@ -157,6 +165,13 @@ def create_user(db: Session, actor: User, data: AdminUserCreate, *, ip: str) -> 
         details={"role": user.role.value, "email": user.email},
         ip_address=ip,
     )
+    if user.role is UserRole.ADMIN:
+        _alert_admins(
+            db,
+            actor,
+            "New administrator",
+            f"{actor.full_name} created an administrator account for {user.full_name}.",
+        )
     db.commit()
     db.refresh(user)
     return user
@@ -228,6 +243,16 @@ def update_user(
             details={"from": old_role.value, "to": new_role.value},
             ip_address=ip,
         )
+        if old_role is UserRole.STAFF:
+            release_assignments(db, user.id)
+        gained = new_role is UserRole.ADMIN
+        _alert_admins(
+            db,
+            actor,
+            "Administrator access changed",
+            f"{actor.full_name} {'gave' if gained else 'removed'} administrator access "
+            f"{'to' if gained else 'from'} {user.full_name}.",
+        )
     other = sorted(set(changes) - {"role"})
     if other:
         record(
@@ -248,6 +273,7 @@ def set_user_active(
     db: Session, actor: User, user_id: uuid.UUID, is_active: bool, *, ip: str
 ) -> User:
     user = get_user(db, user_id)
+    released = 0
     if user.is_active == is_active:
         return user
     if not is_active:
@@ -260,6 +286,15 @@ def set_user_active(
                 "At least one active administrator is required.", code="LAST_ADMIN", status_code=409
             )
         revoke_all_sessions(db, user.id)
+        if user.role is UserRole.STAFF:
+            released = release_assignments(db, user.id)
+        elif user.role is UserRole.ADMIN:
+            _alert_admins(
+                db,
+                actor,
+                "Administrator deactivated",
+                f"{actor.full_name} deactivated the account of {user.full_name}.",
+            )
     user.is_active = is_active
     record(
         db,
@@ -267,6 +302,7 @@ def set_user_active(
         actor_id=actor.id,
         entity_type="user",
         entity_id=user.id,
+        details={"released_requests": released} if released else None,
         ip_address=ip,
     )
     db.commit()

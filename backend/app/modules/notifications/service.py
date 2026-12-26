@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import NotFoundError
 from app.modules.notifications.models import Notification
+from app.modules.users.models import User, UserRole
 
 
 def notify(
@@ -29,6 +30,25 @@ def notify(
     )
     db.add(notification)
     return notification
+
+
+def active_admin_ids(db: Session, *, exclude: uuid.UUID | None = None) -> list[uuid.UUID]:
+    ids = db.scalars(select(User.id).where(User.role == UserRole.ADMIN, User.is_active.is_(True)))
+    return [i for i in ids if i != exclude]
+
+
+def notify_system_problem(db: Session, *, title: str, message: str, type: str) -> None:
+    """Tell administrators about a system problem, at most once until they've read it."""
+    already_told = set(
+        db.scalars(
+            select(Notification.user_id).where(
+                Notification.type == type, Notification.is_read.is_(False)
+            )
+        )
+    )
+    for admin_id in active_admin_ids(db):
+        if admin_id not in already_told:
+            notify(db, user_id=admin_id, title=title, message=message, type=type)
 
 
 def list_query(user_id: uuid.UUID, *, unread_only: bool) -> Select[Notification]:

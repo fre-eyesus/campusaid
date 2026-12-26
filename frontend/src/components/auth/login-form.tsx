@@ -23,6 +23,7 @@ export function LoginForm() {
     register,
     handleSubmit,
     setError,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({ resolver: zodResolver(loginSchema) });
 
@@ -32,6 +33,8 @@ export function LoginForm() {
       const session = await api.post<SessionResponse>("/auth/login", values);
       setSession(session);
       const next = safeNextPath(new URLSearchParams(window.location.search).get("next"));
+      // The page is kept alive in the background, so don't leave a password in it.
+      reset();
       router.replace(next ?? homePathFor(session.user.role));
     } catch (error) {
       setFormError(applyServerErrors(error, setError, ["email", "password"]));

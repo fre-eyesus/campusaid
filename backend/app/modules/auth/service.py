@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.core.email import Email, EmailSender
+from app.core.email import Email
 from app.core.errors import AppError, ConflictError, UnauthorizedError
 from app.core.security import (
     create_access_token,
@@ -226,13 +226,14 @@ def end_session(
     db.commit()
 
 
-def request_password_reset(
-    db: Session, *, email: str, settings: Settings, sender: EmailSender, ip: str
-) -> None:
-    """Always succeeds from the caller's point of view, so it can't reveal which emails exist."""
+def request_password_reset(db: Session, *, email: str, settings: Settings, ip: str) -> Email | None:
+    """Returns the email to send, or None when there is no such account.
+
+    The caller must respond the same way in both cases.
+    """
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not user.is_active:
-        return
+        return None
 
     # Invalidate earlier unused links so only the newest one works.
     db.execute(
@@ -259,19 +260,17 @@ def request_password_reset(
     db.commit()
 
     link = f"{settings.frontend_url.rstrip('/')}/reset-password#token={raw}"
-    sender.send(
-        Email(
-            to=user.email,
-            subject="Reset your CampusAid password",
-            body=(
-                f"Hello {user.full_name},\n\n"
-                "We received a request to reset your CampusAid password. "
-                f"Open this link within {settings.password_reset_ttl_minutes} minutes "
-                "to choose a new one:\n\n"
-                f"{link}\n\n"
-                "If you didn't ask for this, you can ignore this email; your password won't change."
-            ),
-        )
+    return Email(
+        to=user.email,
+        subject="Reset your CampusAid password",
+        body=(
+            f"Hello {user.full_name},\n\n"
+            "We received a request to reset your CampusAid password. "
+            f"Open this link within {settings.password_reset_ttl_minutes} minutes "
+            "to choose a new one:\n\n"
+            f"{link}\n\n"
+            "If you didn't ask for this, you can ignore this email; your password won't change."
+        ),
     )
 
 

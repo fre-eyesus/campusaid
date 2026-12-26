@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -77,6 +78,8 @@ class CourseInquiry(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         str_enum(InquiryStatus, "inquiry_status"), default=InquiryStatus.SUBMITTED
     )
     attachment_storage_key: Mapped[str | None] = mapped_column(String(255))
+    attachment_filename: Mapped[str | None] = mapped_column(String(255))
+    attachment_size_bytes: Mapped[int | None] = mapped_column(Integer)
     idempotency_key: Mapped[str | None] = mapped_column(String(64))
 
     student: Mapped[User] = relationship(foreign_keys=[student_id], lazy="joined")
@@ -144,6 +147,22 @@ class RequestResponse(UUIDPrimaryKeyMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     author: Mapped[User] = relationship(lazy="joined")
+    documents: Mapped[list["ResponseDocument"]] = relationship(order_by="ResponseDocument.title")
+
+
+class ResponseDocument(UUIDPrimaryKeyMixin, Base):
+    """A regulation linked to a staff reply (PRD §2.1 C). The title is a copy, so the reply
+    still makes sense if the document is later deleted."""
+
+    __tablename__ = "request_response_documents"
+
+    response_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("request_responses.id", ondelete="CASCADE"), index=True
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
 
 
 class RequestStatusHistory(UUIDPrimaryKeyMixin, Base):
@@ -161,3 +180,5 @@ class RequestStatusHistory(UUIDPrimaryKeyMixin, Base):
     changed_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    actor: Mapped[User] = relationship(lazy="joined")

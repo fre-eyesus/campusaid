@@ -361,3 +361,17 @@ def test_newer_reset_link_invalidates_older_one(
         "new_password_confirm": "Brand-New-Pass-2026",
     }
     assert client.post("/api/v1/auth/reset-password", json=body).status_code == 400
+
+
+def test_failed_refresh_clears_the_cookies(
+    make_client: MakeClient, factory: Factory, db: Session
+) -> None:
+    """Regression: a deactivated user was sent back and forth between two pages."""
+    user = factory.user()
+    client = make_client(user)
+    user.is_active = False
+    db.commit()
+    response = client.post("/api/v1/auth/refresh")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "SESSION_EXPIRED"
+    assert not client.cookies

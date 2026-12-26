@@ -89,6 +89,9 @@ def db(migrated_db: None) -> Iterator[Session]:
     from app.db.session import get_sessionmaker
 
     session = get_sessionmaker()()
+    # A fresh migration adds default request types; tests create the ones they need.
+    session.execute(text("DELETE FROM transcript_request_types"))
+    session.commit()
     try:
         yield session
     finally:

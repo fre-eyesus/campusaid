@@ -82,6 +82,7 @@ describe("session handling", () => {
   });
 
   it("refreshes the session once on 401 and retries the request", async () => {
+    document.cookie = "ca_csrf=before";
     const responses = [
       json(401, { error: { code: "SESSION_EXPIRED", message: "Expired" } }),
       json(200, { user: {} }), // refresh
@@ -95,7 +96,28 @@ describe("session handling", () => {
     expect(urls).toEqual(["/api/v1/auth/me", "/api/v1/auth/refresh", "/api/v1/auth/me"]);
   });
 
+  it("uses a session that another tab has just renewed", async () => {
+    document.cookie = "ca_csrf=before";
+    const fetchFn = vi.fn(() => {
+      const first = fetchFn.mock.calls.length === 1;
+      if (first) document.cookie = "ca_csrf=renewed-by-another-tab";
+      return Promise.resolve(
+        first ? json(401, { error: { code: "SESSION_EXPIRED", message: "x" } }) : json(200, "ok"),
+      );
+    });
+    vi.stubGlobal("fetch", fetchFn);
+    await expect(api.get("/auth/me")).resolves.toBe("ok");
+    expect(fetchFn).toHaveBeenCalledTimes(2); // no renewal of its own
+  });
+
+  it("doesn't try to renew without a session", async () => {
+    const fetchFn = mockFetch(json(401, { error: { code: "NOT_AUTHENTICATED", message: "x" } }));
+    await expect(api.get("/auth/me")).rejects.toMatchObject({ status: 401 });
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+  });
+
   it("gives up when the refresh fails", async () => {
+    document.cookie = "ca_csrf=before";
     const responses = [
       json(401, { error: { code: "SESSION_EXPIRED", message: "Expired" } }),
       json(401, { error: { code: "SESSION_EXPIRED", message: "Expired" } }),

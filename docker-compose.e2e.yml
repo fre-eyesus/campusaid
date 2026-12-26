@@ -1,0 +1,32 @@
+# Isolated stack for the end-to-end tests; see scripts/e2e.sh. It uses its own project name,
+# port, and empty in-memory database, so it never touches development data.
+services:
+  db:
+    ports: !reset []
+    volumes: !override []
+    tmpfs:
+      - /var/lib/postgresql/data
+
+  backend:
+    env_file: !reset []
+    ports: !reset []
+    environment: &settings
+      ENVIRONMENT: development
+      SECRET_KEY: end-to-end-tests-only-0123456789-abcdefghij
+      FRONTEND_URL: http://localhost:3100
+      CORS_ORIGINS: http://localhost:3100
+      LLM_PROVIDER: fake
+      RAG_SIMILARITY_THRESHOLD: "0.2"
+      # Every test user shares one address, so the per-address limits must not interfere.
+      RATE_LIMIT_LOGIN_PER_MINUTE: "200"
+      RATE_LIMIT_REGISTER_PER_MINUTE: "200"
+
+  worker:
+    env_file: !reset []
+    environment:
+      <<: *settings
+      WORKER_POLL_SECONDS: "0.3"
+
+  gateway:
+    ports: !override
+      - "127.0.0.1:3100:80"

@@ -85,3 +85,52 @@ export type ForgotPasswordValues = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
 export type ProfileValues = z.infer<typeof profileSchema>;
 export type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
+
+// ---- Requests ----
+
+const longText = (empty: string) =>
+  z.string().trim().min(1, empty).max(5000, "Use at most 5,000 characters.");
+
+export const inquirySchema = z.object({
+  title: z.string().trim().min(3, "Use at least 3 characters.").max(160, "Use at most 160."),
+  category: z.string().min(1, "Choose a category."),
+  description: longText("Describe your question."),
+});
+
+export const transcriptSchema = z.object({
+  request_type_id: z.string().min(1, "Choose a request type."),
+  department_id: z.string().min(1, "Choose your department."),
+  program: z.string().trim().min(3, "Enter your programme.").max(120, "Use at most 120."),
+  year_of_study: z.string().min(1, "Choose your year."),
+  purpose: longText("Say what the transcript is for."),
+  additional_information: z.string().trim().max(5000, "Use at most 5,000 characters."),
+});
+
+export type InquiryValues = z.infer<typeof inquirySchema>;
+export type TranscriptValues = z.infer<typeof transcriptSchema>;
+
+// ---- Administration ----
+
+export const staffSchema = z.object({
+  full_name: fullName,
+  email,
+  role: z.enum(["staff", "admin"]),
+  department_id: z.string(),
+  password: strongPassword,
+  can_manage_documents: z.boolean(),
+});
+export type StaffValues = z.infer<typeof staffSchema>;
+
+export const namedItemSchema = z.object({
+  name: z.string().trim().min(3, "Use at least 3 characters.").max(120, "Use at most 120."),
+  description: z.string().trim().max(1000, "Use at most 1,000 characters."),
+});
+export type NamedItemValues = z.infer<typeof namedItemSchema>;
+
+export const documentSchema = z.object({
+  title: z.string().trim().min(3, "Use at least 3 characters.").max(200, "Use at most 200."),
+  category: z.string().min(1, "Choose a category."),
+  academic_period: z.string().trim().max(60, "Use at most 60 characters."),
+  description: z.string().trim().max(2000, "Use at most 2,000 characters."),
+});
+export type DocumentValues = z.infer<typeof documentSchema>;
