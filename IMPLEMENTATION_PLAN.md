@@ -4,7 +4,7 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 
 **Legend:** `[ ]` pending · `[~]` in progress · `[x]` done *and tested* (PRD §20.6: nothing is marked done until it is implemented and verified).
 
-**Current status:** Phases 1-7 complete. Phase 8 is complete except for measuring the assistant with a real AI model, which needs an API key. Phase 9 (finalization) is next.
+**Current status:** Phases 1-7 and 9 complete. Phase 8 still needs an API key to measure the assistant with a real AI model, and people to verify the expected answers and score the real ones.
 
 ---
 
@@ -164,17 +164,19 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 - [x] Six findings fixed and recorded
 - [x] Both reports written, including known limitations
 
-## Phase 9 — Finalization
+## Phase 9 — Finalization ✅
 
-**Deliverable:** A deployment-ready app with a demo dataset.
+**Deliverable:** A deployment-ready app with a demo dataset. **Verified 2026-12-26.**
 
-- [ ] Seed script: 1 admin, 2 or more staff, several students, departments, sample inquiries and requests, sample documents (all marked fictional)
-- [ ] Playwright E2E for the student, staff, and admin journeys (PRD §11.7)
-- [ ] Performance check: API p95 under 500 ms (non-AI), AI under 10 s; pagination verified
-- [ ] Production Dockerfiles (multi-stage), compose prod profile, S3 storage verified
-- [ ] README completed (features, stack, architecture, env, Docker, testing, demo accounts)
-- [ ] Architecture diagrams finalized (system, ER, RAG, workflows, deployment)
-- [ ] Known limitations section
+- [x] Demo data (`python -m seed.demo`): 1 admin, 2 staff, 4 students, departments, 5 inquiries, 3 transcript requests, 5 document versions, all fictional
+- [x] Playwright E2E for the student, staff, and admin journeys (PRD §11.7), plus every page, accessibility, and sessions
+- [x] Performance check: API p95 under 500 ms with 40,000 requests in the database
+- [ ] AI answers under 10 s with a real provider (needs an API key; part of the evaluation)
+- [x] Production overlay with HTTPS, tested from a clean checkout; S3 storage verified against a local S3 server
+- [x] GitHub Actions for every pull request
+- [x] README completed (features, stack, architecture, env, Docker, testing, demo accounts, deployment)
+- [x] Architecture diagrams finalized (system, ER, RAG, workflows, deployment)
+- [x] Known limitations section
 
 ---
 
@@ -223,6 +225,9 @@ Living checklist for building CampusAid (PRD v1.0). The architecture is in [`doc
 | 2026-12-25 | The endpoint access matrix is generated from the application's own route list | A new endpoint can't be forgotten: tests fail until its access is decided |
 | 2026-12-25 | Evaluation uses a separate `<database>_eval` database and refuses to clear any other | It empties the database it uses |
 | 2026-12-25 | Precision@5 is reported next to the best value the dataset allows | PRD §11.2 asks for 0.70, but most questions have one relevant passage, so 0.20 is the maximum for them |
+| 2026-12-26 | Browser tabs take turns renewing the session (Web Locks) | Every renewal replaces the token, so overlapping renewals signed the user out |
+| 2026-12-26 | Production uses Caddy as the gateway; development keeps nginx | Automatic HTTPS certificates without extra tools |
+| 2026-12-26 | End-to-end tests run in their own Docker project with in-memory data | They can't touch development data, and always start the same way |
 
 ## Known Bugs
 
@@ -321,3 +326,28 @@ An automated scan doesn't replace a check with a real screen reader, which hasn'
 | Secrets in the git history | None found |
 | Browser sweep and 19 scripted tasks with the content security policy | All pass |
 | Evaluation with the offline stand-in | Baseline only; see `docs/EVALUATION_REPORT.md` |
+
+### Phase 9 (2026-12-26)
+
+| Check | Result |
+|---|---|
+| Backend `pytest -n 3` | 405 passed |
+| Frontend `vitest` | 35 passed |
+| End-to-end tests (`scripts/e2e.sh`) | 11 passed |
+| Production stack from a clean checkout | HTTPS redirect, secure cookies, no API docs, real client address logged, 27 MB upload refused, demo data and example key refused |
+| S3 storage over HTTP (moto server) | Save, read, delete, and missing file work |
+
+**Response times** with 10 users at once, 400 requests each, on a laptop. The database held 5,000 students, 40,000 requests, and 10,000 passages. PRD target: 500 ms.
+
+| Request | Median | 95th percentile |
+|---|---:|---:|
+| Student dashboard | 91 ms | 134 ms |
+| Staff dashboard | 87 ms | 134 ms |
+| Admin dashboard | 122 ms | 193 ms |
+| Staff inquiry list | 51 ms | 87 ms |
+| Search inquiries | 62 ms | 99 ms |
+| Inquiry detail | 47 ms | 90 ms |
+| Activity log | 103 ms | 400 ms |
+| Assistant, without the AI provider's own time | 175 ms | 217 ms |
+
+**Bugs found by the end-to-end tests and fixed:** a deactivated user was sent back and forth between two pages, and several open tabs could sign each other out.

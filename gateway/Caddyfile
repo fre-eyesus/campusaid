@@ -1,0 +1,24 @@
+# Production gateway: HTTPS with automatic certificates, then the same routing as nginx.conf.
+# DOMAIN must point at this server, with ports 80 and 443 open.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 25MB
+	}
+	header -Server
+	# The API sets its own; this covers the pages.
+	header ?Strict-Transport-Security "max-age=63072000"
+
+	# Caddy replaces any X-Forwarded-For sent by the client with the real address.
+	handle /api/* {
+		reverse_proxy backend:8000 {
+			transport http {
+				# Longer than RAG_TIME_BUDGET_SECONDS (see nginx.conf).
+				response_header_timeout 90s
+			}
+		}
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

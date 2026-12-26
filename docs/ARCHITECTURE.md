@@ -1,8 +1,8 @@
 # CampusAid — Architecture Plan
 
-Status: **Design (pre-implementation)** · Source of truth: PRD v1.0
+Source of truth: PRD v1.0
 
-This document defines how CampusAid is structured before any application code is written. Implementation order and progress tracking live in [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md).
+This document describes how CampusAid is structured and why. Implementation order and progress tracking live in [`IMPLEMENTATION_PLAN.md`](../IMPLEMENTATION_PLAN.md).
 
 ---
 
@@ -96,32 +96,29 @@ campusaid/
 │   │   │   ├── ingestion/        # extract → clean → chunk → embed → store
 │   │   │   ├── rag/              # retrieval, evidence check, prompt, citations
 │   │   │   ├── conversations/    # conversations + messages
-│   │   │   ├── requests/         # shared status machine, responses, history
-│   │   │   │   ├── inquiries/
-│   │   │   │   └── transcripts/
+│   │   │   ├── requests/         # inquiries and transcript requests, one shared workflow
 │   │   │   ├── notifications/
 │   │   │   ├── audit/
 │   │   │   └── dashboard/
 │   │   ├── providers/            # embedding/llm interfaces, openai + fake impls
 │   │   └── storage/              # local + s3 backends
-│   ├── seed/                     # seed script + SAMPLE (fictional) documents
+│   ├── seed/                     # demo data + SAMPLE (fictional) documents
 │   ├── eval/                     # evaluation dataset + runner + reports
+│   ├── perf/                     # response time measurement
 │   └── tests/                    # unit/ integration/ security/
 ├── frontend/
 │   ├── src/app/
-│   │   ├── (public)/             # landing, login, register, forgot/reset password
-│   │   ├── (student)/            # dashboard, assistant, inquiries, transcripts, ...
-│   │   ├── (staff)/staff/...
-│   │   └── (admin)/admin/...
-│   ├── src/components/           # ui/ (shadcn), layout/, chat/, requests/, docs/
+│   │   ├── (auth)/               # login, register, forgot/reset password
+│   │   └── (app)/                # signed-in pages; requests have one address for all roles
+│   ├── src/components/           # ui/ (shadcn), shared/, layout/, assistant/, requests/, admin/
 │   ├── src/lib/                  # api client, auth, query keys, zod schemas
 │   ├── src/proxy.ts              # route guard (UX only; backend enforces)
 │   └── e2e/                      # Playwright journeys
-├── docs/
-│   ├── ARCHITECTURE.md           # this file
-│   ├── EVALUATION_REPORT.md      # Phase 8
-│   └── SECURITY_REPORT.md        # Phase 8
-├── docker-compose.yml            # db, backend, worker, frontend
+├── docs/                         # this file, evaluation report, security report
+├── gateway/                      # nginx (development) and Caddy (production)
+├── scripts/e2e.sh                # end-to-end tests in an isolated stack
+├── .github/workflows/ci.yml      # checks for every pull request
+├── docker-compose.yml            # development; overlays: .prod.yml, .e2e.yml
 ├── .env.example
 ├── IMPLEMENTATION_PLAN.md
 └── README.md
@@ -242,6 +239,25 @@ flowchart LR
 - **Reprocessing** deletes and re-inserts chunks in a single transaction, so retrieval never sees a half-indexed document.
 - **Versioning:** uploading with `supersedes_id` creates version n+1. When it is approved and processed, the old version's `is_current_version` is flipped to false in the same transaction.
 
+**From upload to use**
+
+```mermaid
+stateDiagram-v2
+    [*] --> Queued: upload passes validation
+    Queued --> Processing: worker picks it up
+    Processing --> Queued: temporary problem, tried again
+    Processing --> Failed: administrators are notified
+    Failed --> Queued: reprocess
+    Processing --> Processed
+    Processed --> InForce: a person reviews the text and approves
+    Processed --> NotApproved: declined
+    InForce --> Replaced: a newer version is approved
+    InForce --> Deactivated
+    Deactivated --> InForce: activated again
+```
+
+The assistant uses documents only while they are in force.
+
 ### 5.2 Question-answering pipeline
 
 ```mermaid
@@ -325,6 +341,29 @@ Rejecting a request or asking the student for information requires a note, which
 
 A student replying while the request is `waiting_for_student` automatically moves it to `under_review` and notifies the assigned staff member. Admins assign requests to staff. Unassigned requests are visible to staff in the matching department. New requests and student replies notify the assignee, else the department's staff, else administrators. When a staff member is deactivated or promoted, their open requests return to the department's list.
 
+```mermaid
+sequenceDiagram
+    actor S as Student
+    participant A as CampusAid
+    actor T as Department staff
+    S->>A: Submit inquiry or transcript request
+    A-->>S: "Received" notification
+    A-->>T: "New request" notification
+    T->>A: Start review
+    A-->>S: Status notification
+    opt Something is missing
+        T->>A: Waiting for student, with a note
+        A-->>S: "Needs more information"
+        S->>A: Reply
+        A->>A: Back to under review
+        A-->>T: "New reply" notification
+    end
+    T->>A: Reply, optionally with linked documents
+    A-->>S: "New reply" notification
+    T->>A: Resolve, approve, complete, or reject with a note
+    A-->>S: Status notification
+```
+
 ---
 
 ## 8. Frontend Architecture
@@ -351,34 +390,66 @@ A student replying while the request is `waiting_for_student` automatically move
 
 ## 10. Testing Strategy
 
-| Layer | Tooling | Notes |
+| Layer | Tooling | Covers |
 |---|---|---|
-| Backend unit | pytest | Chunker, validators, status machine, policies, citation mapper, refusal gates, with fake providers |
-| Backend integration | pytest + real Postgres/pgvector (compose `db-test`) | Transaction-per-test rollback. Ingestion → retrieval round-trip with fake deterministic embeddings |
-| Security | pytest suite `tests/security/` | IDOR matrix (every role × every endpoint), role escalation, CSRF, rate limit, upload fuzzing, injection strings, prompt-injection docs |
-| Frontend unit | Vitest + Testing Library | Forms, citation rendering, guards |
-| E2E | Playwright | The three PRD §11.7 journeys against the docker-compose stack with `LLM_PROVIDER=fake` |
-| AI eval | `eval/` runner | Real provider. Results committed as reports |
+| Backend unit | pytest | Chunker, validators, status rules, prompts, citations, providers, evaluation metrics |
+| Backend integration | pytest with real PostgreSQL and pgvector (`db-test`), one database per test process | API flows, ingestion, retrieval, permissions |
+| Security | `tests/security/` | Every endpoint × every role, CSRF, injection, malicious files, production settings |
+| Frontend unit | Vitest and Testing Library | API client, forms, answers, navigation |
+| End to end | Playwright and axe, `scripts/e2e.sh`, in an isolated Docker stack with the offline AI stand-in | The three PRD §11.7 journeys, every page on four screen sizes, accessibility, sessions |
+| AI evaluation | `eval/` | Retrieval, citations, refusals; see [EVALUATION_REPORT.md](EVALUATION_REPORT.md) |
+| Performance | `perf/` | API response times with 40,000 requests and 10,000 passages |
+
+GitHub Actions runs everything except the AI evaluation and the performance measurement for each pull request (`.github/workflows/ci.yml`).
 
 ---
 
 ## 11. Deployment
 
-`docker-compose.yml` services:
+```mermaid
+flowchart TB
+    U([Browser]) -- HTTPS --> G
+    subgraph Host["One server, Docker Compose"]
+        G["gateway<br/>nginx (development), Caddy (production)"]
+        G -- "/api/*" --> B[backend<br/>FastAPI]
+        G -- "everything else" --> F[frontend<br/>Next.js]
+        W[worker<br/>document processing]
+        B --> D[(db<br/>PostgreSQL + pgvector)]
+        W --> D
+        B --> V[(files)]
+        W --> V
+    end
+    B -- questions --> AI[AI provider]
+    W -- document text --> AI
+    B -- password reset --> M[Mail server]
+    V -. or .-> S3[(S3-compatible storage)]
+```
 
-- `db`: `pgvector/pgvector:pg16`
-- `backend`: uvicorn, runs `alembic upgrade head` on start
-- `worker`: ingestion worker (same image as `backend`)
-- `frontend`: Next standalone build (not published directly)
-- `gateway`: nginx on `localhost:3000`, routing `/api/` to `backend` and everything else to `frontend`, and setting `X-Forwarded-For` to the real client address
+- `docker-compose.yml` is the development setup, on `localhost:3000`.
+- `docker-compose.prod.yml` is added on top for production: HTTPS with automatic certificates, no published database or backend port, production settings, and automatic restarts.
+- `docker-compose.e2e.yml` is added for the end-to-end tests: a separate, disposable stack.
 
-There is one named volume for Postgres and one for local file storage. Production can use the same images with `STORAGE_PROVIDER=s3`, a managed Postgres that has pgvector, and TLS terminated at a reverse proxy.
+The backend applies database migrations when it starts. The gateway is the only entry point and passes on the real client address. The database can also be a managed PostgreSQL with pgvector, and files can live in S3-compatible storage (`STORAGE_PROVIDER=s3`).
 
 ---
 
-## 12. Known Constraints and Assumptions
+## 12. Known Limitations
 
-- The rate limiter and job queue are single-node designs. Horizontal scaling would need Redis. That's documented, not built.
-- Password-reset email uses a console/SMTP `EmailSender`. In dev, reset links are written to the backend log.
-- Scanned (image-only) PDFs are rejected as "no extractable text". OCR is out of scope.
-- All seed documents are **fictional sample regulations**, clearly labelled. No real ASTU policy is reproduced or implied.
+**Assistant**
+- Its answer quality has not been measured with a real AI model yet ([evaluation report](EVALUATION_REPORT.md)).
+- English only. Scanned or image-only PDFs can't be read.
+- Section headings are recognized by pattern (for example "Article 5: ..."). Unusual layouts, tables, and multi-column pages may be extracted poorly, which is why a person reviews the text before approval.
+- After switching the embedding model, documents must be reprocessed one by one.
+
+**Scale**
+- Built for one server. Rate limits are kept in the backend's memory, so running several backend processes would multiply them.
+- Search terms with leading text (`LIKE '%...%'`) scan whole tables. That is fast at the measured size, but a much larger system would need text indexes.
+
+**Product**
+- Transcripts aren't generated, courses aren't registered, and no university system is connected (PRD §2.2).
+- Notifications appear in the app only, checked once a minute. Email is used only for password recovery.
+- Users can't change their own email address, and administrators can't change it for them.
+- Closed requests can't be reopened.
+- Accessibility was checked automatically, not with a screen reader.
+
+Security limitations and accepted risks are in the [security report](SECURITY_REPORT.md).

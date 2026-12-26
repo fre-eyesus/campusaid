@@ -7,7 +7,7 @@ The tests named here are automated and run with the backend suite. The ones in `
 ## Summary
 
 - Every endpoint was checked against every role, automatically. A new endpoint fails the tests until someone decides who may use it.
-- The review found six weaknesses. All are fixed (see [Findings](#findings)).
+- The review found seven weaknesses. All are fixed (see [Findings](#findings)).
 - No known vulnerabilities in the production dependencies (`pip-audit` and `pnpm audit`, 2026-12-25), and no keys or passwords found in the git history.
 - **Not yet tested:** whether a real language model resists instructions hidden in documents.
 
@@ -69,6 +69,7 @@ What protects the assistant, in order of importance:
 | 4 | Production would start with the example `SECRET_KEY` from `.env.example` | High if deployed that way | Refused at startup |
 | 5 | API documentation was public in production by default | Low | Off in production unless enabled |
 | 6 | Pages had no content security policy | Low | Added |
+| 7 | Overlapping session renewals from several tabs were taken for a stolen token and signed the user out | Low | Tabs take turns (2026-12-26) |
 
 Fixed earlier, during development: per-user limits that treated everyone as one address, a crash on unusual client addresses, a password left in the sign-in page after use, and errors on text the database can't store.
 
