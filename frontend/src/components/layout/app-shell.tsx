@@ -76,15 +76,16 @@ function AccountMenu({ user }: { user: User }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="h-10 gap-2 px-2" aria-label="Account menu">
+        <Button variant="ghost" className="h-10 gap-2 px-2">
           <Avatar className="size-8">
-            <AvatarFallback className="bg-primary text-xs text-primary-foreground">
+            <AvatarFallback aria-hidden className="bg-primary text-xs text-primary-foreground">
               {initials(user.full_name)}
             </AvatarFallback>
           </Avatar>
           <span className="hidden max-w-48 truncate text-sm font-medium sm:inline">
             {user.full_name}
           </span>
+          <span className="sr-only">Account menu</span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-60">

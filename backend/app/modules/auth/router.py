@@ -1,4 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, Request, Response, status
+from fastapi.responses import JSONResponse
 
 from app.api.deps import DB, AppSettings, ClientIP, CurrentUser, Limiter, Mailer
 from app.core.cookies import (
@@ -8,6 +9,7 @@ from app.core.cookies import (
     set_session_cookies,
 )
 from app.core.email import send_safely
+from app.core.errors import UnauthorizedError, error_body
 from app.core.security import InvalidTokenError, decode_access_token
 from app.modules.auth import service
 from app.modules.auth.schemas import (
@@ -71,13 +73,17 @@ def login(
 @router.post("/refresh", response_model=SessionResponse)
 def refresh(
     request: Request, response: Response, db: DB, settings: AppSettings, ip: ClientIP
-) -> SessionResponse:
+) -> SessionResponse | Response:
     """Exchange the refresh cookie for a new session (the refresh token rotates)."""
     try:
         issued = service.rotate_session(db, request.cookies.get(REFRESH_COOKIE), settings, ip=ip)
-    except Exception:
-        clear_session_cookies(response, settings=settings)
-        raise
+    except UnauthorizedError as exc:
+        # Answered here instead of raised, because an error response wouldn't carry the
+        # cookie changes. A leftover access cookie makes the frontend think the user is still
+        # signed in, and sends a deactivated user back and forth between two pages.
+        failed = JSONResponse(error_body(exc.code, exc.message), status_code=exc.status_code)
+        clear_session_cookies(failed, settings=settings)
+        return failed
     return _start(response, issued, settings)
 
 

@@ -58,14 +58,28 @@ export function readCookie(name: string): string | undefined {
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-/** Rotate the session once, sharing one request between concurrent callers. */
-function refreshSession(): Promise<boolean> {
-  refreshInFlight ??= fetch(`${API_BASE_URL}/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { Accept: "application/json", "X-CSRF-Token": readCookie(CSRF_COOKIE) ?? "" },
-  })
-    .then((response) => response.ok)
+/**
+ * Renew the session once, sharing one request between concurrent callers and tabs.
+ *
+ * Every renewal replaces the refresh token, and the server treats a second use of the old one
+ * as theft. So tabs take turns, and a tab that finds the session already renewed (the CSRF
+ * cookie changed since `csrfBefore`) uses it instead of renewing again.
+ */
+function refreshSession(csrfBefore: string | undefined): Promise<boolean> {
+  const renew = async () => {
+    const csrf = readCookie(CSRF_COOKIE);
+    if (!csrf) return false; // signed out, or no session to renew
+    if (csrf !== csrfBefore) return true;
+    const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: { Accept: "application/json", "X-CSRF-Token": csrf },
+    });
+    return response.ok;
+  };
+  // Locks need HTTPS or localhost. Without them, only calls within one tab are shared.
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  refreshInFlight ??= Promise.resolve(locks ? locks.request("campusaid-session", renew) : renew())
     .catch(() => false)
     .finally(() => {
       refreshInFlight = null;
@@ -86,6 +100,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     if (csrf) finalHeaders.set("X-CSRF-Token", csrf);
   }
 
+  const csrfBefore = readCookie(CSRF_COOKIE);
   let response: Response;
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
@@ -103,7 +118,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     response.status === 401 &&
     !_retried &&
     !NO_REFRESH_PATHS.some((p) => path.startsWith(p)) &&
-    (await refreshSession())
+    (await refreshSession(csrfBefore))
   ) {
     return apiRequest<T>(path, { ...options, _retried: true });
   }
@@ -124,10 +139,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 /** Save a protected file. Fetched rather than linked, so an expired session is refreshed. */
 export async function downloadFile(path: string, filename: string): Promise<void> {
   const request = () => fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+  const csrfBefore = readCookie(CSRF_COOKIE);
   let response: Response;
   try {
     response = await request();
-    if (response.status === 401 && (await refreshSession())) response = await request();
+    if (response.status === 401 && (await refreshSession(csrfBefore))) response = await request();
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", NETWORK_ERROR_MESSAGE);
   }
