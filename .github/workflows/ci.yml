@@ -85,6 +85,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         working-directory: frontend
       # Google Chrome is preinstalled on the runner.
+      - run: docker compose version
       - run: scripts/e2e.sh
       - uses: actions/upload-artifact@v7.0.2
         if: failure()

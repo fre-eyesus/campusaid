@@ -21,6 +21,7 @@ CampusAid lets students ask questions about university regulations in natural la
 
 - [Architecture](docs/ARCHITECTURE.md): design, diagrams, data model, workflows, deployment, and known limitations
 - [Evaluation report](docs/EVALUATION_REPORT.md): how the assistant is measured, and the results
+- [Acceptance checklist](docs/ACCEPTANCE.md): every PRD criterion with its test
 - [Security report](docs/SECURITY_REPORT.md): tests, findings, and accepted risks
 - [Implementation plan](IMPLEMENTATION_PLAN.md): phased checklist, decisions log, test results
 

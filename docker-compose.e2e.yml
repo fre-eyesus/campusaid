@@ -7,7 +7,7 @@ services:
     tmpfs:
       - /var/lib/postgresql/data
 
-  backend: &app
+  backend:
     env_file: !reset []
     ports: !reset []
     environment: &settings
@@ -22,7 +22,7 @@ services:
       RATE_LIMIT_REGISTER_PER_MINUTE: "200"
 
   worker:
-    <<: *app
+    env_file: !reset []
     environment:
       <<: *settings
       WORKER_POLL_SECONDS: "0.3"
